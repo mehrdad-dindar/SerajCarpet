@@ -14,14 +14,13 @@ use Livewire\Component;
 #[Title("سفارشات")]
 class Orders extends Component
 {
-    public Collection $routeTypes;
     public $opRoute;
     public $shift;
     public $shiftTitle;
-
-    public $orders = [];
+    public array $orders = [];
 
     protected $listeners = ['refreshOrderList'];
+
     public function mount()
     {
         $this->shift = shiftSettings()->getCurrentShift();
@@ -34,19 +33,28 @@ class Orders extends Component
     {
         $this->mount();
     }
+
     private function getDriverRoute()
     {
         $driver = auth('driver')->user();
-        return $driver->optimizedRoutes()->whereShift($this->shift)->first();
+        if (!$driver) {
+            return null;
+        }
+
+        return $driver->optimizedRoutes()
+            ->where('shift', $this->shift)
+            ->first();
     }
+
     private function getOrders(): void
     {
-        if (!is_null($this->opRoute)) {
+        if (!is_null($this->opRoute) && is_array($this->opRoute->orders)) {
             $this->orders = $this->opRoute->orders;
         } else {
             $this->orders = [];
         }
     }
+
     #[Layout('driver.layouts.app')]
     public function render(): Application|Factory|View|\Illuminate\View\View
     {

@@ -12,24 +12,36 @@ use MehrdadDindar\FilamentPorsline\Models\Survey;
 
 class PorslineService
 {
-    protected Client $client;
-    protected string $apiKey;
-    protected string $baseUrl;
+    protected ?Client $client = null;
+    protected ?string $apiKey = null;
+    protected ?string $baseUrl = null;
 
     public function __construct()
     {
-        $this->apiKey = config('filament-porsline.api.api_key');
-        $this->baseUrl = config('filament-porsline.api.base_url');
+        $this->apiKey = config('filament-porsline.api.api_key')
+            ?? config('filament-survey-notifier.porsline.api_key')
+            ?? env('PORSLINE_API_KEY');
 
-        $this->client = new Client([
-            'base_uri' => $this->baseUrl,
-            'timeout' => config('filament-porsline.api.timeout', 30),
-            'headers' => [
-                'Authorization' => "API-Key {$this->apiKey}",
-                'Content-Type' => 'application/json',
-                'Accept' => 'application/json',
-            ],
-        ]);
+        $this->baseUrl = config('filament-porsline.api.base_url')
+            ?? config('filament-survey-notifier.porsline.base_url')
+            ?? env('PORSLINE_API_BASE', 'https://survey.porsline.ir/api/');
+
+        if (!empty($this->apiKey) && !empty($this->baseUrl)) {
+            $this->client = new Client([
+                'base_uri' => $this->baseUrl,
+                'timeout' => config('filament-porsline.api.timeout', 30),
+                'headers' => [
+                    'Authorization' => "API-Key {$this->apiKey}",
+                    'Content-Type' => 'application/json',
+                    'Accept' => 'application/json',
+                ],
+            ]);
+        }
+    }
+
+    public function isConfigured(): bool
+    {
+        return $this->client !== null;
     }
 
     /**
@@ -37,6 +49,10 @@ class PorslineService
      */
     public function getSurveys(): array
     {
+        if (!$this->isConfigured()) {
+            return [];
+        }
+
         try {
             $mySurveys = [];
             $folders = $this->client->get('/api/folders/');
@@ -64,41 +80,14 @@ class PorslineService
     }
 
     /**
-     * Get survey by ID
-     */
-    public function getSurvey(int $surveyId): ?array
-    {
-        try {
-            $response = $this->client->get("/api/v2/surveys/{$surveyId}/");
-            return json_decode($response->getBody()->getContents(), true);
-        } catch (GuzzleException $e) {
-            Log::error('Porsline API Error: ' . $e->getMessage());
-            return null;
-        }
-    }
-
-    /**
-     * Get survey by ID
-     */
-    public function deleteSurvey(int $surveyId)
-    {
-        try {
-            $response = $this->client->delete("/api/v2/surveys/{$surveyId}/");
-            if ($response->getStatusCode() == 204) {
-                return true;
-            }
-            return false;
-        } catch (GuzzleException $e) {
-            Log::error('Porsline API Error: ' . $e->getMessage());
-            return null;
-        }
-    }
-
-    /**
      * Create a new survey
      */
     public function createSurvey(array $data): ?array
     {
+        if (!$this->isConfigured()) {
+            return null;
+        }
+
         try {
             $response = $this->client->post('/v2/surveys/', [
                 'json' => $data,
@@ -111,10 +100,50 @@ class PorslineService
     }
 
     /**
+     * Get survey by ID
+     */
+    public function getSurvey(int $surveyId): ?array
+    {
+        if (!$this->isConfigured()) {
+            return null;
+        }
+
+        try {
+            $response = $this->client->get("/api/v2/surveys/{$surveyId}/");
+            return json_decode($response->getBody()->getContents(), true);
+        } catch (GuzzleException $e) {
+            Log::error('Porsline API Error: ' . $e->getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Delete survey by ID
+     */
+    public function deleteSurvey(int $surveyId)
+    {
+        if (!$this->isConfigured()) {
+            return false;
+        }
+
+        try {
+            $response = $this->client->delete("/api/v2/surveys/{$surveyId}/");
+            return $response->getStatusCode() == 204;
+        } catch (GuzzleException $e) {
+            Log::error('Porsline API Error: ' . $e->getMessage());
+            return null;
+        }
+    }
+
+    /**
      * Update survey settings
      */
     public function updateSurveySettings(int $surveyId, array $settings): bool
     {
+        if (!$this->isConfigured()) {
+            return false;
+        }
+
         try {
             $this->client->patch("/surveys/{$surveyId}/settings/", [
                 'json' => $settings,
@@ -131,6 +160,10 @@ class PorslineService
      */
     public function getSurveyResponses(int $surveyId, array $params = ['page' => 1, 'page_size' => 10]): array
     {
+        if (!$this->isConfigured()) {
+            return [];
+        }
+
         $cacheKey = "porsline_responses_{$surveyId}_".md5(json_encode($params));
         $query = http_build_query($params);
         return Cache::remember($cacheKey, now()->addMinutes(10), function () use ($surveyId, $query) {
@@ -159,6 +192,10 @@ class PorslineService
      */
     public function exportSurveyResponses(int $surveyId, string $format = 'xlsx'): ?string
     {
+        if (!$this->isConfigured()) {
+            return null;
+        }
+
         try {
             $response = $this->client->get("/api/v2/surveys/{$surveyId}/responses/export/", [
                 'query' => ['export_format' => $format],
@@ -176,6 +213,10 @@ class PorslineService
      */
     public function createNotification(int $surveyId, array $notificationData): ?array
     {
+        if (!$this->isConfigured()) {
+            return null;
+        }
+
         try {
             $response = $this->client->post("/v2/surveys/{$surveyId}/notifications/", [
                 'json' => $notificationData,
@@ -192,6 +233,10 @@ class PorslineService
      */
     public function getFolders(): array
     {
+        if (!$this->isConfigured()) {
+            return [];
+        }
+
         try {
             $response = $this->client->get('/folders/');
             return json_decode($response->getBody()->getContents(), true);
@@ -206,6 +251,10 @@ class PorslineService
      */
     public function createFolder(string $name): ?array
     {
+        if (!$this->isConfigured()) {
+            return null;
+        }
+
         try {
             $response = $this->client->post('/folders/', [
                 'json' => ['name' => $name],
@@ -219,79 +268,54 @@ class PorslineService
 
     public function syncSurvey()
     {
+        if (!$this->isConfigured()) {
+            Notification::make()->body('کلید API پرس‌لاین تنظیم نشده است.')->danger()->send();
+            return null;
+        }
+
         try {
             $surveys = $this->getSurveys();
 
             if (!empty($surveys)) {
                 $newIds = collect($surveys)->pluck('porsline_id')->toArray();
-
                 Survey::whereNotIn('porsline_id', $newIds)->delete();
-
                 Survey::upsert(
                     $surveys,
                     ['porsline_id'],
                     ['name', 'folder_id', 'is_active', 'preview_code', 'submitted_responses', 'created_date']
                 );
 
-                Notification::make()
-                    ->body('نظرسنجی‌ها با موفقیت بروز شدند!')
-                    ->success()
-                    ->send();
+                Notification::make()->body('نظرسنجی‌ها با موفقیت بروز شدند!')->success()->send();
             } else {
-                Notification::make()
-                    ->body('نظرسنجی‌ای برای بروزرسانی یافت نشد!')
-                    ->danger()
-                    ->send();
+                Notification::make()->body('نظرسنجی‌ای برای بروزرسانی یافت نشد!')->danger()->send();
             }
         } catch (GuzzleException $e) {
             Log::error('Porsline API Error: ' . $e->getMessage());
-
-            Notification::make()
-                ->body('خطا در دریافت نظرسنجی‌ها!')
-                ->danger()
-                ->send();
-
+            Notification::make()->body('خطا در دریافت نظرسنجی‌ها!')->danger()->send();
             return null;
         }
     }
 
     public function syncSurveyResponses()
     {
+        if (!$this->isConfigured()) {
+            Notification::make()->body('کلید API پرس‌لاین تنظیم نشده است.')->danger()->send();
+            return null;
+        }
+
         try {
             $surveys = Survey::active()->get();
-
             if (!blank($surveys)) {
-                $newIds = $surveys->pluck('porsline_id')->toArray();
-
-                foreach ($newIds as $porsline_id) {
-                    dd($this->getSurveyResponses($porsline_id));
-                }
-                //                Survey::whereNotIn('porsline_id', $newIds)->delete();
-
                 Survey::upsert(
-                    $surveys,
+                    $surveys->toArray(),
                     ['porsline_id'],
                     ['name', 'folder_id', 'is_active', 'preview_code', 'submitted_responses', 'created_date']
                 );
-
-                Notification::make()
-                    ->body('نظرسنجی‌ها با موفقیت بروز شدند!')
-                    ->success()
-                    ->send();
-            } else {
-                Notification::make()
-                    ->body('نظرسنجی فعالی برای بروزرسانی یافت نشد!')
-                    ->danger()
-                    ->send();
+                Notification::make()->body('نظرسنجی‌ها با موفقیت بروز شدند!')->success()->send();
             }
         } catch (GuzzleException $e) {
             Log::error('Porsline API Error: ' . $e->getMessage());
-
-            Notification::make()
-                ->body('خطا در دریافت نظرسنجی‌ها!')
-                ->danger()
-                ->send();
-
+            Notification::make()->body('خطا در دریافت پاسخ‌های نظرسنجی!')->danger()->send();
             return null;
         }
     }

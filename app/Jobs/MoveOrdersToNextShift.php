@@ -2,8 +2,9 @@
 
 namespace App\Jobs;
 
+use App\Jobs\SendSmsJob;
+use App\Models\Comment;
 use App\Models\Order;
-use App\Models\OrderStatus;
 use App\Settings\ShiftSettings;
 use Carbon\Carbon;
 use Exception;
@@ -14,89 +15,131 @@ use Illuminate\Support\Facades\Log;
 class MoveOrdersToNextShift implements ShouldQueue
 {
     use Queueable;
-//    public $tries = 5;
 
-    protected string $endOfShift;
+    public string $endOfShift;
+    public array $timeSlots = [];
 
-    protected array $timeSlots;
+    public function __construct(string $endOfShift)
+    {
+        $this->endOfShift = $endOfShift;
+    }
 
     public function failed(Exception $exception): void
     {
-        Log::warning($exception->getMessage());
+        Log::error('MoveOrdersToNextShift Failed: ' . $exception->getMessage());
     }
 
-
-    /**
-     * Create a new job instance.
-     */
-    public function __construct($endOfShift)
+    public function handle(ShiftSettings $settings): void
     {
-        $this->endOfShift = $endOfShift;
+        // ۱. اگر قابلیت انتقال توسط ادمین خاموش شده باشد
+        if (!$settings->auto_move_enabled) {
+            Log::info('انتقال خودکار شیفت توسط ادمین غیرفعال است.');
+            return;
+        }
+
         $this->timeSlots = ShiftSettings::getTodayShifts();
-    }
+        $orders = $this->getPendingOrders($settings);
 
-    /**
-     * Execute the job.
-     */
-    public function handle(): void
-    {
-        $orders = $this->getPendingOrders();
-
-        if ($orders->count()) {
-            $this->moveOrdersToNextShift($orders);
+        if ($orders->isNotEmpty()) {
+            $this->moveOrdersToNextShift($orders, $settings);
+            Log::info("تعداد {$orders->count()} سفارش به صورت داینامیک به شیفت بعدی منتقل شدند.");
         }
     }
 
-    private function getPendingOrders()
+    private function getPendingOrders(ShiftSettings $settings)
     {
-        return Order::whereDate('time_apply_status', Carbon::today())
-            ->whereTime('time_apply_status', '<', $this->endOfShift)
-            ->whereIn('status_id', OrderStatus::whereIn(
-                'name',
-                [
-                    OrderStatus::IN_COLLECTIVE_LIST,
-                    OrderStatus::IN_DISTRIBUTION_LIST,
-                    OrderStatus::REVISITING_DRIVER,
-                ]
-            )->pluck('id'))
+        // استفاده از وضعیت‌های انتخابی توسط ادمین در پنل
+        $statusIds = $settings->movable_status_ids;
+
+        if (empty($statusIds)) {
+            return collect();
+        }
+
+        return Order::query()
+            ->whereDate('time_apply_status', Carbon::today())
+            ->whereTime('time_apply_status', '<=', $this->endOfShift)
+            ->whereIn('status_id', $statusIds)
             ->whereNull('collected_at')
+            ->with(['customer'])
             ->get();
     }
 
-    private function moveOrdersToNextShift($orders): void
+    private function moveOrdersToNextShift($orders, ShiftSettings $settings): void
     {
-        $nextShiftStartAt = $this->getNextShiftStartAt();
+        $nextShiftStartAt = $this->getNextShiftStartAt($settings);
+
+        if (!$nextShiftStartAt) {
+            return;
+        }
+
         foreach ($orders as $order) {
-            $order->time_apply_status = $nextShiftStartAt ?? $order->time_apply_status;
-            $order->save();
+            // به‌روزرسانی ساعت و تاریخ سفارش
+            $order->update([
+                'time_apply_status' => $nextShiftStartAt,
+            ]);
+
+            // ثبت دیدگاه و لاگ سیستمی در صورت تعیین توسط ادمین
+            if (!empty($settings->move_log_comment)) {
+                $order->comments()->create([
+                    'body' => $settings->move_log_comment . " (ساعت جدید: " . verta($nextShiftStartAt)->format('Y/m/d H:i') . ")",
+                    'commenter_type' => null,
+                    'commenter_id' => null,
+                ]);
+            }
+
+            // ارسال پیامک به مشتری در صورت فعال بودن
+            if ($settings->send_sms_on_move && $settings->sms_pattern_code && $order->customer?->phone) {
+                try {
+                    SendSmsJob::dispatch(
+                        $order->customer->phone,
+                        (int) $settings->sms_pattern_code,
+                        [
+                            $order->customer->name ?? 'مشتری گرامی',
+                            verta($nextShiftStartAt)->format('Y/m/d'),
+                            verta($nextShiftStartAt)->format('H:i'),
+                        ]
+                    );
+                } catch (\Throwable $e) {
+                    Log::warning('خطا در ارسال پیامک انتقال شیفت: ' . $e->getMessage());
+                }
+            }
         }
     }
 
-    private function getNextShiftStartAt()
+    private function getNextShiftStartAt(ShiftSettings $settings): ?Carbon
     {
         $nextKey = null;
+        $found = false;
 
         foreach ($this->timeSlots as $key => $value) {
-            if (strpos($value, $this->endOfShift) !== false) {
-                next($this->timeSlots);
-                $nextKey = key($this->timeSlots);
+            if ($found) {
+                $nextKey = $key;
                 break;
             }
-            next($this->timeSlots);
+            if (str_contains($value, $this->endOfShift)) {
+                $found = true;
+            }
         }
 
+        // ۱. اگر شیفت بعدی در همان روز باشد
         if ($nextKey !== null) {
-            $nextShift = Carbon::today()->setTime(explode(':', $nextKey)[0], explode(':', $nextKey)[1]);
-
-            return $nextShift;
-        } else {
-            $tomorrowShiftStart = array_key_first(ShiftSettings::getTomorrowShifts());
-            $nextShift = Carbon::tomorrow()->setTime(
-                explode(':', $tomorrowShiftStart)[0],
-                explode(':', $tomorrowShiftStart)[1]
-            );
-
-            return $nextShift;
+            [$hour, $minute] = explode(':', $nextKey);
+            return Carbon::today()->setTime((int) $hour, (int) $minute);
         }
+
+        // ۲. اگر در همان روز شیفت دیگری نباشد (انتقال به X روز بعد بر اساس تنظیمات ادمین)
+        $daysForward = $settings->days_forward ?: 1;
+        $targetDate = Carbon::today()->addDays($daysForward);
+        $targetShifts = ShiftSettings::getDayShifts($targetDate->toDateString());
+
+        if (!empty($targetShifts)) {
+            // پیدا کردن اولین شیفت روز مقصد
+            $firstGroup = reset($targetShifts);
+            $firstShiftKey = array_key_first($firstGroup);
+            [$hour, $minute] = explode(':', $firstShiftKey);
+            return $targetDate->setTime((int) $hour, (int) $minute);
+        }
+
+        return $targetDate->setTime(8, 0); // ساعت ۸ صبح پیش‌فرض
     }
 }
