@@ -1,17 +1,24 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Filament\Pages;
 
 use App\Filament\Widgets\ShiftOrdersChartWidget;
 use App\Filament\Widgets\ShiftStatsOverviewWidget;
 use App\Filament\Widgets\ShiftTransferLogsTableWidget;
+use App\Jobs\MoveOrdersToNextShift;
 use App\Models\OrderStatus;
 use App\Models\SmsPattern;
 use App\Settings\ShiftSettings;
+use Carbon\Carbon;
+use Filament\Actions\Action;
 use Filament\Forms;
 use Filament\Forms\Components\Tabs;
 use Filament\Forms\Components\Tabs\Tab;
+use Filament\Forms\Components\TimePicker;
 use Filament\Forms\Form;
+use Filament\Notifications\Notification;
 use Filament\Pages\SettingsPage;
 use Verta;
 
@@ -23,13 +30,53 @@ class ShiftManager extends SettingsPage
     protected static ?string $navigationGroup = 'System Setting';
     protected static ?int $navigationSort = 2;
 
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('movePendingOrdersNow')
+                ->label('انتقال دستی سفارشات معوقه')
+                ->icon('heroicon-m-arrow-path-rounded-square')
+                ->color('warning')
+                ->modalHeading('انتقال فوری و دستی سفارشات معوقه')
+                ->modalDescription('تمام سفارشاتی که تا این ساعت جمع‌آوری نشده‌اند، به شیفت بعدی منتقل خواهند شد.')
+                ->modalSubmitActionLabel('اجرای انتقال')
+                ->form([
+                    TimePicker::make('end_of_shift')
+                        ->label('انتقال سفارشات گذشته تا ساعت:')
+                        ->default(fn (): string => Carbon::now('Asia/Tehran')->format('H:i'))
+                        ->seconds(false)
+                        ->required()
+                        ->helperText('سفارشات تحویل‌نگرفته قبل از این ساعت مشمول جابجایی خواهند شد.'),
+                ])
+                ->action(function (array $data, ShiftSettings $settings): void {
+                    $endOfShift = (string) ($data['end_of_shift'] ?? Carbon::now('Asia/Tehran')->format('H:i'));
+
+                    $job = new MoveOrdersToNextShift($endOfShift, force: true);
+                    $movedCount = $job->handle($settings);
+
+                    if ($movedCount > 0) {
+                        Notification::make()
+                            ->title('انتقال سفارشات انجام شد')
+                            ->body("تعداد {$movedCount} سفارش معوقه با موفقیت به شیفت بعدی منتقل شدند.")
+                            ->success()
+                            ->send();
+                    } else {
+                        Notification::make()
+                            ->title('سفارشی برای انتقال یافت نشد')
+                            ->body('هیچ سفارش معوقه‌ای تا ساعت مشخص شده برای جابجایی وجود ندارد.')
+                            ->info()
+                            ->send();
+                    }
+                }),
+        ];
+    }
+
     public function form(Form $form): Form
     {
         return $form
             ->schema([
                 Tabs::make('ShiftSettingsTabs')
                     ->tabs([
-                        // تب ۱: تعریف ساعت‌ها و روزهای شیفت
                         Tab::make('تعریف شیفت‌های کاری')
                             ->icon('heroicon-o-calendar-days')
                             ->schema([
@@ -87,7 +134,6 @@ class ShiftManager extends SettingsPage
                                     ->addActionLabel('افزودن شیفت روز جدید'),
                             ]),
 
-                        // تب ۲: تنظیمات و قوانین انتقال خودکار سفارشات
                         Tab::make('تنظیمات انتقال خودکار سفارشات')
                             ->icon('heroicon-o-arrow-path-rounded-square')
                             ->schema([
@@ -181,5 +227,4 @@ class ShiftManager extends SettingsPage
     {
         return 3;
     }
-
 }

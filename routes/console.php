@@ -3,8 +3,8 @@
 use App\Services\ShiftSchedulerService;
 use Illuminate\Support\Facades\Schedule;
 
-// ۱. رجیستر کردن خودکار جاب‌های جابجایی شیفت
+// رجیستر کردن خودکار جاب‌های جابجایی شیفت
 app(ShiftSchedulerService::class)->registerSchedules(Schedule::getFacadeRoot());
 
-// ۲. تمیزکاری خودکار لاگ‌ها و جاب‌های قدیمی (اختیاری)
+// پاکسازی جاب‌های شکست خورده قدیمی
 Schedule::command('queue:prune-failed --hours=48')->daily();

@@ -19,7 +19,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->append(ConvertPersianNumbers::class);
     })
     ->withSchedule(function (Schedule $schedule) {
-        (new ShiftSchedulerService())->registerSchedules($schedule);
+        //
     })
     ->withExceptions(function (Exceptions $exceptions) {
         //
