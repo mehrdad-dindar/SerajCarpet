@@ -6,9 +6,10 @@ use App\Services\CallService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
-Route::middleware([VerifyVoipRequest::class])->prefix('voip')->group(function () {
-    Route::post('/incoming-call', [VoipController::class, 'handleIncomingCall']);
-    Route::post('/hangup', [VoipController::class, 'handleHangup']);
+Route::middleware([VerifyVoipRequest::class])->prefix('voip')->group(function (): void {
+    Route::post('/incoming-call', [VoipController::class, 'handleIncomingCall'])->name('api.voip.incoming');
+    Route::post('/hangup', [VoipController::class, 'handleHangup'])->name('api.voip.hangup');
+    Route::post('/upload-recording', [VoipController::class, 'uploadRecording'])->name('api.voip.upload-recording');
 });
 
 // اندپوینت تست سریع Pusher
