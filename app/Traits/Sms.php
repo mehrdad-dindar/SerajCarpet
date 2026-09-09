@@ -14,7 +14,7 @@ trait Sms
     public function sendPattern($phone, $patternCode, $arr)
     {
         try {
-            $phone_num = intval($phone);
+            $phone_num = (int)$phone;
 
             $sms_client = new SoapClient('http://api.payamak-panel.com/post/send.asmx?wsdl');
 
@@ -24,8 +24,7 @@ trait Sms
             $parameters['to'] = $phone_num;
             $parameters['bodyId'] = (string)$patternCode;
             $parameters['text'] = $arr;
-            $response = $sms_client->SendByBaseNumber($parameters)->SendByBaseNumberResult;
-            return $response;
+            return $sms_client->SendByBaseNumber($parameters)->SendByBaseNumberResult;
         } catch (Exception|Error|HttpException $e) {
             info($e->getMessage());
             info($e->getTraceAsString());

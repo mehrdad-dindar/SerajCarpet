@@ -2,6 +2,9 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Widgets\ShiftOrdersChartWidget;
+use App\Filament\Widgets\ShiftStatsOverviewWidget;
+use App\Filament\Widgets\ShiftTransferLogsTableWidget;
 use App\Models\OrderStatus;
 use App\Models\SmsPattern;
 use App\Settings\ShiftSettings;
@@ -158,4 +161,25 @@ class ShiftManager extends SettingsPage
 
         return $weekDays;
     }
+
+    protected function getHeaderWidgets(): array
+    {
+        return [
+            ShiftStatsOverviewWidget::class,
+        ];
+    }
+
+    protected function getFooterWidgets(): array
+    {
+        return [
+            ShiftOrdersChartWidget::class,
+            ShiftTransferLogsTableWidget::class,
+        ];
+    }
+
+    public function getHeaderWidgetsColumns(): int | array
+    {
+        return 3;
+    }
+
 }

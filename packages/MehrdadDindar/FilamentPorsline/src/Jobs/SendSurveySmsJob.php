@@ -24,11 +24,10 @@ class SendSurveySmsJob implements ShouldQueue
     public function handle(): void
     {
         $patternCode = config('filament-porsline.sms.pattern_code', 250000);
-        
+
         $message = config('filament-porsline.sms.message_template');
-        $message = str_replace('{customer_name}', $this->customerName, $message);
-        $message = str_replace('{survey_url}', $this->survey->survey_url, $message);
+        $message = str_replace(array('{customer_name}', '{survey_url}'), array($this->customerName, $this->survey->survey_url), $message);
 
         $this->sendPattern($this->phone, $patternCode, [$message]);
     }
-} 
+}

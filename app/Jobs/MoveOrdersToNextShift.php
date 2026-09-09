@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Jobs\SendSmsJob;
 use App\Models\Comment;
 use App\Models\Order;
+use App\Models\User;
 use App\Settings\ShiftSettings;
 use Carbon\Carbon;
 use Exception;
@@ -31,7 +32,6 @@ class MoveOrdersToNextShift implements ShouldQueue
 
     public function handle(ShiftSettings $settings): void
     {
-        // ۱. اگر قابلیت انتقال توسط ادمین خاموش شده باشد
         if (!$settings->auto_move_enabled) {
             Log::info('انتقال خودکار شیفت توسط ادمین غیرفعال است.');
             return;
@@ -42,13 +42,12 @@ class MoveOrdersToNextShift implements ShouldQueue
 
         if ($orders->isNotEmpty()) {
             $this->moveOrdersToNextShift($orders, $settings);
-            Log::info("تعداد {$orders->count()} سفارش به صورت داینامیک به شیفت بعدی منتقل شدند.");
+            Log::info("تعداد {$orders->count()} سفارش به شیفت بعدی منتقل شدند.");
         }
     }
 
     private function getPendingOrders(ShiftSettings $settings)
     {
-        // استفاده از وضعیت‌های انتخابی توسط ادمین در پنل
         $statusIds = $settings->movable_status_ids;
 
         if (empty($statusIds)) {
@@ -72,18 +71,20 @@ class MoveOrdersToNextShift implements ShouldQueue
             return;
         }
 
+        // تعیین کاربر ثبت‌کننده (کاربر لاگین‌شده یا اولین ادمین سیستم جهت رعایت محدودیت دیتابیس)
+        $systemUser = auth()->user() ?? User::first();
+
         foreach ($orders as $order) {
-            // به‌روزرسانی ساعت و تاریخ سفارش
             $order->update([
                 'time_apply_status' => $nextShiftStartAt,
             ]);
 
-            // ثبت دیدگاه و لاگ سیستمی در صورت تعیین توسط ادمین
+            // ثبت دیدگاه سیستمی در تاریخچه سفارش
             if (!empty($settings->move_log_comment)) {
                 $order->comments()->create([
-                    'body' => $settings->move_log_comment . " (ساعت جدید: " . verta($nextShiftStartAt)->format('Y/m/d H:i') . ")",
-                    'commenter_type' => null,
-                    'commenter_id' => null,
+                    'body'           => $settings->move_log_comment . " (ساعت جدید: " . verta($nextShiftStartAt)->format('Y/m/d H:i') . ")",
+                    'commenter_type' => $systemUser ? get_class($systemUser) : 'App\Models\User',
+                    'commenter_id'   => $systemUser?->id ?? 1,
                 ]);
             }
 
@@ -121,25 +122,22 @@ class MoveOrdersToNextShift implements ShouldQueue
             }
         }
 
-        // ۱. اگر شیفت بعدی در همان روز باشد
         if ($nextKey !== null) {
             [$hour, $minute] = explode(':', $nextKey);
             return Carbon::today()->setTime((int) $hour, (int) $minute);
         }
 
-        // ۲. اگر در همان روز شیفت دیگری نباشد (انتقال به X روز بعد بر اساس تنظیمات ادمین)
         $daysForward = $settings->days_forward ?: 1;
         $targetDate = Carbon::today()->addDays($daysForward);
         $targetShifts = ShiftSettings::getDayShifts($targetDate->toDateString());
 
         if (!empty($targetShifts)) {
-            // پیدا کردن اولین شیفت روز مقصد
             $firstGroup = reset($targetShifts);
             $firstShiftKey = array_key_first($firstGroup);
             [$hour, $minute] = explode(':', $firstShiftKey);
             return $targetDate->setTime((int) $hour, (int) $minute);
         }
 
-        return $targetDate->setTime(8, 0); // ساعت ۸ صبح پیش‌فرض
+        return $targetDate->setTime(8, 0);
     }
 }
