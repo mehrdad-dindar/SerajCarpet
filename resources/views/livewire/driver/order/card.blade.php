@@ -112,11 +112,18 @@
 
         {{-- نوار دکمه‌های اقدام سریع لمسی --}}
         <div class="grid grid-cols-3 gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
-            {{-- دکمه کارشناسی و دریافت فرش --}}
-            <a href="{{ route('driver.orders.edit', $order) }}" class="col-span-1 py-2.5 px-3 bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white font-extrabold text-xs rounded-2xl flex items-center justify-center gap-1.5 shadow-md shadow-emerald-500/20 transition">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                <span>کارشناسی</span>
-            </a>
+            {{-- اگر سفارش در وضعیت آماده تحویل یا لیست پخش باشد: رفتن به تحویل، در غیر این صورت: کارشناسی --}}
+            @if(in_array($order->status?->name, ['ready_for_delivery', 'in_distribution_list']))
+                <a href="{{ route('driver.orders.deliver', $order) }}" class="col-span-1 py-2.5 px-3 bg-sky-500 hover:bg-sky-600 active:scale-95 text-white font-extrabold text-xs rounded-2xl flex items-center justify-center gap-1.5 shadow-md shadow-sky-500/20 transition">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
+                    <span>تحویل و تسویه</span>
+                </a>
+            @else
+                <a href="{{ route('driver.orders.edit', $order) }}" class="col-span-1 py-2.5 px-3 bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white font-extrabold text-xs rounded-2xl flex items-center justify-center gap-1.5 shadow-md shadow-emerald-500/20 transition">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                    <span>کارشناسی</span>
+                </a>
+            @endif
 
             {{-- دکمه تماس با مشتری --}}
             <button wire:click="customerCall('{{ $order->customer?->phone }}')" type="button" class="py-2.5 px-3 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-800 dark:text-slate-200 font-extrabold text-xs rounded-2xl flex items-center justify-center gap-1.5 transition active:scale-95">
