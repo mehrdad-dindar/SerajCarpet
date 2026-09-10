@@ -56,4 +56,50 @@ class VoipController extends Controller
             'call_id' => $callLog?->id,
         ]);
     }
+
+    public function uploadRecording(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'uniqueid'       => 'required|string|max:60|exists:call_logs,uniqueid',
+            'recording_file' => 'required|file|mimes:wav,mp3,ogg,gsm|max:51200', // حداکثر ۵۰ مگابایت
+        ], [
+            'uniqueid.required'       => 'ارسال شناسه تماس (uniqueid) الزامی است.',
+            'uniqueid.exists'         => 'تماسی با این شناسه در سیستم ثبت نشده است.',
+            'recording_file.required' => 'فایل صوتی ارسال نشده است.',
+            'recording_file.mimes'    => 'فرمت فایل ارسالی معتبر نیست (فقط wav, mp3, ogg, gsm).',
+            'recording_file.max'      => 'حجم فایل بیش از حد مجاز است.',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'errors'  => $validator->errors(),
+            ], 422);
+        }
+
+        try {
+            /** @var \Illuminate\Http\UploadedFile $uploadedFile */
+            $uploadedFile = $request->file('recording_file');
+            $callLog = $this->callService->storeCallRecording(
+                (string) $request->input('uniqueid'),
+                $uploadedFile
+            );
+
+            return response()->json([
+                'success'     => true,
+                'message'     => 'فایل ضبط مکالمه با موفقیت ذخیره شد.',
+                'call_log_id' => $callLog->id,
+                'file_path'   => $callLog->recording_file,
+            ], 200);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Recording Upload Error: ' . $e->getMessage(), [
+                'uniqueid' => $request->input('uniqueid'),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 500);
+        }
+    }
 }

@@ -1,68 +1,59 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Controllers;
 
 use App\Events\DriverLocationUpdated;
+use App\Models\Driver;
 use App\Models\DriverLocation;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class DriverLocationController extends Controller
 {
     /**
-     * Display a listing of the resource.
+     * Update driver's real-time GPS coordinates.
      */
-    public function index()
+    public function updateLocation(Request $request): JsonResponse
     {
-        //
-    }
+        $validated = $request->validate([
+            'latitude'  => 'required|numeric|between:-90,90',
+            'longitude' => 'required|numeric|between:-180,180',
+        ]);
 
-    /**
-     * Store a newly created resource in storage.
-     */
-    public function store(Request $request)
-    {
-        //
-    }
-
-    /**
-     * Display the specified resource.
-     */
-    public function show(DriverLocation $driverLocation)
-    {
-        //
-    }
-
-    /**
-     * Update the specified resource in storage.
-     */
-    public function update(Request $request, DriverLocation $driverLocation)
-    {
-        //
-    }
-
-    /**
-     * Remove the specified resource from storage.
-     */
-    public function destroy(DriverLocation $driverLocation)
-    {
-        //
-    }
-
-    public function updateLocation(Request $request)
-    {
+        /** @var Driver|null $driver */
         $driver = auth('driver')->user();
-        $driver->location()->updateOrCreate(
-            [],
+
+        if (! $driver) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthenticated',
+            ], 401);
+        }
+
+        /** @var DriverLocation $location */
+        $location = $driver->location()->updateOrCreate(
+            ['driver_id' => $driver->id],
             [
-                'latitude' => $request->latitude,
-                'longitude' => $request->longitude,
+                'latitude'  => $validated['latitude'],
+                'longitude' => $validated['longitude'],
             ]
         );
 
-        // انتشار رویداد برای کلاینت‌ها
-        event(new DriverLocationUpdated($driver->id, $request->latitude, $request->longitude));
+        // انتشار رویداد برای نمایش زنده روی نقشه ادمین
+        event(new DriverLocationUpdated(
+            $driver->id,
+            (float) $location->latitude,
+            (float) $location->longitude
+        ));
 
-        return response()->json(['message' => 'Location updated successfully.']);
+        return response()->json([
+            'success' => true,
+            'message' => 'موقعیت مکانی با موفقیت بروزرسانی شد.',
+            'lat'     => $location->latitude,
+            'lng'     => $location->longitude,
+            'time'    => now()->toTimeString(),
+        ]);
     }
-
 }

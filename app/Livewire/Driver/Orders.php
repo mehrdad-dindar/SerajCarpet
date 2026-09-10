@@ -1,54 +1,64 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Livewire\Driver;
 
-use Illuminate\Contracts\View\Factory;
+use App\Models\Driver;
+use App\Models\OptimizedRoute;
+use App\Models\Order;
+use App\Settings\ShiftSettings;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Casts\Attribute;
-use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Foundation\Application;
+use Illuminate\Support\Collection;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
-#[Title("سفارشات")]
+#[Title('ماموریت‌های شیفت - مسیر مرتب‌شده')]
+#[Layout('driver.layouts.app')]
 class Orders extends Component
 {
-    public Collection $routeTypes;
-    public $opRoute;
-    public $shift;
-    public $shiftTitle;
+    public string $shift = '';
+    public string $shiftTitle = '';
+    public Collection $orderedMissions;
 
-    public $orders = [];
+    protected $listeners = ['refreshOrderList' => '$refresh'];
 
-    protected $listeners = ['refreshOrderList'];
-    public function mount()
+    public function mount(): void
     {
         $this->shift = shiftSettings()->getCurrentShift();
         $this->shiftTitle = shiftSettings()->getCurrentShiftTitle();
-        $this->opRoute = $this->getDriverRoute();
-        $this->getOrders();
+        $this->orderedMissions = collect();
+
+        $this->loadOptimizedMissions();
     }
 
-    public function refreshOrderList()
+    public function loadOptimizedMissions(): void
     {
-        $this->mount();
-    }
-    private function getDriverRoute()
-    {
+        /** @var Driver|null $driver */
         $driver = auth('driver')->user();
-        return $driver->optimizedRoutes()->whereShift($this->shift)->first();
-    }
-    private function getOrders(): void
-    {
-        if (!is_null($this->opRoute)) {
-            $this->orders = $this->opRoute->orders;
+
+        if (! $driver) {
+            return;
+        }
+
+        $opRoute = $driver->optimizedRoutes()
+            ->where('shift', $this->shift)
+            ->first();
+
+        if ($opRoute && is_array($opRoute->orders)) {
+            $this->orderedMissions = $opRoute->orders();
         } else {
-            $this->orders = [];
+            // در صورت عدم تولید روت TSP، سفارشات روز راننده واکشی می‌شوند
+            $this->orderedMissions = $driver->orders()
+                ->whereDate('time_apply_status', now()->toDateString())
+                ->with(['customer', 'address', 'status'])
+                ->get();
         }
     }
-    #[Layout('driver.layouts.app')]
-    public function render(): Application|Factory|View|\Illuminate\View\View
+
+    public function render(): View
     {
         return view('livewire.driver.orders');
     }

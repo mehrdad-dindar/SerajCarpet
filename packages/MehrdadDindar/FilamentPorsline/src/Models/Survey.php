@@ -3,42 +3,32 @@
 namespace MehrdadDindar\FilamentPorsline\Models;
 
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Survey extends Model
 {
-    protected $guarded = [];
+    protected $guarded = ['id'];
 
     protected $casts = [
-        'settings' => 'array',
-        'is_active' => 'boolean',
-        'created_date' => 'datetime',
+        'active'      => 'boolean',
+        'is_stopped'  => 'boolean',
+        'is_template' => 'boolean',
+        'settings'    => 'array',
     ];
 
-    public function responses(): HasMany
+    public function scopeActive(Builder $query): Builder
     {
-        return $this->hasMany(SurveyResponse::class);
+        return $query->where('active', true);
     }
 
-    public function getSurveyUrlAttribute(): string
-    {
-        return "https://survey.porsline.ir/n/survey/{$this->porsline_id}/build/";
-    }
-
-    public function getReportUrlAttribute(): string
-    {
-        return "https://survey.porsline.ir/n/survey/{$this->porsline_id}/results/metrics/";
-    }
-
-    public function scopeActive(Builder $query): void
-    {
-        $query->where('is_active', 1);
-    }
-
-    public function scopeNotStopped($query)
+    public function scopeNotStopped(Builder $query): Builder
     {
         return $query->where('is_stopped', false);
+    }
+
+    public function getPublicUrlAttribute(): string
+    {
+        $slug = $this->url_slug ?: $this->preview_code;
+        return "https://survey.porsline.ir/s/{$slug}";
     }
 }

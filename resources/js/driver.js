@@ -1,103 +1,267 @@
-import "../css/client/client.css";
-// import swal from 'sweetalert2';
-// window.Swal = swal;
-// import Alpine from 'alpinejs'
+// import "../css/client/client.css";
+//
+// import { driver } from "driver.js";
+// import "driver.js/dist/driver.css";
 
-// window.Alpine = Alpine
+/**
+ * Seraj Carpet Fleet - Driver Background GPS, Offline Resilience & Image Compressor
+ */
 
-// Alpine.start()
+// ================== ۱. موتور فشرده‌سازی تصاویر در مرورگر ==================
+window.compressImage = function (file, maxWidth = 1280, maxHeight = 1280, quality = 0.72) {
+    return new Promise((resolve, reject) => {
+        if (!file || !file.type.startsWith('image/')) {
+            return reject(new Error('فایل ورودی تصویر نیست.'));
+        }
 
-import { driver } from "driver.js";
-import "driver.js/dist/driver.css";
+        const reader = new FileReader();
+        reader.readAsDataURL(file);
 
-// تابع برای به‌روزرسانی موقعیت مکانی راننده
-function updateDriverLocation()
-{
-    if (navigator.geolocation) {
-        navigator.geolocation.getCurrentPosition(
-            (position) => {
-                axios.post('/dashboard/update-location', {
-                    latitude: position.coords.latitude.toFixed(12),
-                    longitude: position.coords.longitude.toFixed(12)
-                }).catch(error => {
-                    console.error("خطا در به‌روزرسانی موقعیت:", error);
-                })
-            },
-            (error) => {
-                switch (error.code) {
-                    case error.PERMISSION_DENIED:
-                        console.error("کاربر اجازه دسترسی به موقعیت مکانی را نداد.");
-                        // alert("لطفاً دسترسی به موقعیت مکانی را در تنظیمات مرورگر فعال کنید.");
-                        break;
-                    case error.POSITION_UNAVAILABLE:
-                        console.error("اطلاعات موقعیت مکانی در دسترس نیست.");
-                        // alert("اطلاعات موقعیت مکانی در دسترس نمی‌باشد.");
-                        break;
-                    case error.TIMEOUT:
-                        console.error("درخواست موقعیت مکانی به پایان رسید.");
-                        // alert("درخواست موقعیت مکانی زمان‌بر بود. لطفاً دوباره تلاش کنید.");
-                        break;
-                    default:
-                        console.error("خطای ناشناخته‌ای رخ داده است.");
-                        // alert("مشکلی در دریافت موقعیت مکانی شما وجود دارد.");
-                        break;
+        reader.onload = (event) => {
+            const img = new Image();
+            img.src = event.target.result;
+
+            img.onload = () => {
+                let width = img.width;
+                let height = img.height;
+
+                // محاسبه نسبت تصویر برای حفظ تناسب ابعاد
+                if (width > height) {
+                    if (width > maxWidth) {
+                        height = Math.round((height * maxWidth) / width);
+                        width = maxWidth;
+                    }
+                } else {
+                    if (height > maxHeight) {
+                        width = Math.round((width * maxHeight) / height);
+                        height = maxHeight;
+                    }
                 }
-            },
-            {
-                enableHighAccuracy: true,
-                maximumAge: 10000
-            }
-        );
-        /*navigator.geolocation.watchPosition(
-            (position) => {
-                const latitude = position.coords.latitude.toFixed(12);
-                const longitude = position.coords.longitude.toFixed(12);
-                axios.post('/dashboard/update-location', {
-                    latitude: latitude,
-                    longitude: longitude
-                }).then(response => {
-                    console.log("موقعیت با موفقیت به‌روزرسانی شد:", response.data);
-                }).catch(error => {
-                    console.error("خطا در به‌روزرسانی موقعیت:", error);
-                });
-            },
-            (error) => {
-                switch (error.code) {
-                    case error.PERMISSION_DENIED:
-                        console.error("کاربر اجازه دسترسی به موقعیت مکانی را نداد.");
-                        // alert("لطفاً دسترسی به موقعیت مکانی را در تنظیمات مرورگر فعال کنید.");
-                        break;
-                    case error.POSITION_UNAVAILABLE:
-                        console.error("اطلاعات موقعیت مکانی در دسترس نیست.");
-                        // alert("اطلاعات موقعیت مکانی در دسترس نمی‌باشد.");
-                        break;
-                    case error.TIMEOUT:
-                        console.error("درخواست موقعیت مکانی به پایان رسید.");
-                        // alert("درخواست موقعیت مکانی زمان‌بر بود. لطفاً دوباره تلاش کنید.");
-                        break;
-                    default:
-                        console.error("خطای ناشناخته‌ای رخ داده است.");
-                        // alert("مشکلی در دریافت موقعیت مکانی شما وجود دارد.");
-                        break;
+
+                const canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, width, height);
+
+                // تبدیل خروجی به JPEG با کیفیت کنترل‌شده (زیر ۲۵۰ کیلوبایت)
+                canvas.toBlob(
+                    (blob) => {
+                        if (!blob) {
+                            return reject(new Error('خطا در فشرده‌سازی تصویر.'));
+                        }
+                        const compressedFile = new File([blob], file.name.replace(/\.[^/.]+$/, "") + ".jpg", {
+                            type: 'image/jpeg',
+                            lastModified: Date.now(),
+                        });
+                        resolve(compressedFile);
+                    },
+                    'image/jpeg',
+                    quality
+                );
+            };
+
+            img.onerror = (err) => reject(err);
+        };
+
+        reader.onerror = (err) => reject(err);
+    });
+};
+
+// ================== ۲. پایگاه داده آفلاین IndexedDB ==================
+class SerajOfflineManager {
+    constructor() {
+        this.dbName = 'SerajDriverDB';
+        this.dbVersion = 1;
+        this.db = null;
+        this.isOnline = navigator.onLine;
+    }
+
+    async init() {
+        await this.openDatabase();
+        this.listenNetworkStatus();
+        this.checkPendingQueue();
+    }
+
+    openDatabase() {
+        return new Promise((resolve, reject) => {
+            const request = indexedDB.open(this.dbName, this.dbVersion);
+
+            request.onupgradeneeded = (e) => {
+                const db = e.target.result;
+                if (!db.objectStoreNames.contains('pending_inspections')) {
+                    db.createObjectStore('pending_inspections', { keyPath: 'order_id' });
                 }
-            },
-            {
-                enableHighAccuracy: true, // دقت بالاتر برای موقعیت
-                maximumAge: 10000,       // ذخیره موقعیت برای ۱۰ ثانیه
-                timeout: 5000            // محدودیت زمانی ۵ ثانیه
+            };
+
+            request.onsuccess = (e) => {
+                this.db = e.target.result;
+                resolve(this.db);
+            };
+
+            request.onerror = (e) => {
+                console.error('IndexedDB error:', e.target.error);
+                reject(e.target.error);
+            };
+        });
+    }
+
+    listenNetworkStatus() {
+        window.addEventListener('online', () => {
+            this.isOnline = true;
+            this.updateNetworkUI(true);
+            this.syncPendingInspections();
+        });
+
+        window.addEventListener('offline', () => {
+            this.isOnline = false;
+            this.updateNetworkUI(false);
+        });
+
+        this.updateNetworkUI(navigator.onLine);
+    }
+
+    updateNetworkUI(isOnline) {
+        const badge = document.getElementById('driver-network-badge');
+        if (badge) {
+            if (isOnline) {
+                badge.className = 'hidden';
+            } else {
+                badge.className = 'flex items-center gap-1.5 px-3 py-1 rounded-xl bg-rose-500 text-white font-bold text-[11px] animate-pulse';
+                badge.innerHTML = '<span>⚠️ اینترنت قطع است (حالت آفلاین)</span>';
             }
-        );*/
-        console.log('updated location !')
-    } else {
-        // alert("مرورگر شما از موقعیت‌یاب پشتیبانی نمی‌کند.");
-        console.error("مرورگر شما از موقعیت‌یاب پشتیبانی نمی‌کند.");
+        }
+    }
+
+    async savePendingInspection(inspectionData) {
+        return new Promise((resolve, reject) => {
+            const tx = this.db.transaction('pending_inspections', 'readwrite');
+            const store = tx.objectStore('pending_inspections');
+
+            store.put(inspectionData);
+
+            tx.oncomplete = () => {
+                resolve(true);
+            };
+
+            tx.onerror = (e) => {
+                reject(e.target.error);
+            };
+        });
+    }
+
+    async getAllPendingInspections() {
+        return new Promise((resolve, reject) => {
+            const tx = this.db.transaction('pending_inspections', 'readonly');
+            const store = tx.objectStore('pending_inspections');
+            const request = store.getAll();
+
+            request.onsuccess = () => resolve(request.result || []);
+            request.onerror = (e) => reject(e.target.error);
+        });
+    }
+
+    async removePendingInspection(orderId) {
+        return new Promise((resolve, reject) => {
+            const tx = this.db.transaction('pending_inspections', 'readwrite');
+            const store = tx.objectStore('pending_inspections');
+            store.delete(orderId);
+
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = (e) => reject(e.target.error);
+        });
+    }
+
+    async checkPendingQueue() {
+        const pending = await this.getAllPendingInspections();
+        const countSpan = document.getElementById('pending-sync-count');
+        if (countSpan) {
+            if (pending.length > 0) {
+                countSpan.innerText = pending.length + ' معوقه';
+                countSpan.parentElement.classList.remove('hidden');
+            } else {
+                countSpan.parentElement.classList.add('hidden');
+            }
+        }
+    }
+
+    async syncPendingInspections() {
+        const pendingList = await this.getAllPendingInspections();
+        if (pendingList.length === 0) return;
+
+        console.log(`Syncing ${pendingList.length} offline inspections with server...`);
+
+        for (const item of pendingList) {
+            try {
+                // ارسال به متد لایووایر یا اندپوینت همگام‌سازی
+                if (window.Livewire) {
+                    await window.Livewire.dispatch('sync-offline-order', { payload: item });
+                    await this.removePendingInspection(item.order_id);
+                }
+            } catch (err) {
+                console.error(`Failed to sync order ${item.order_id}:`, err);
+            }
+        }
+
+        this.checkPendingQueue();
     }
 }
 
-function startLocationUpdates()
-{
-    updateDriverLocation();
-    return setInterval(updateDriverLocation, 60000);
+// ================== ۳. ردیاب موقعیت مکانی GPS راننده ==================
+class DriverGPSTracker {
+    constructor() {
+        this.updateInterval = 30000;
+        this.lastLat = null;
+        this.lastLng = null;
+        this.timerId = null;
+    }
+
+    init() {
+        if (!('geolocation' in navigator)) return;
+        this.sendCurrentPosition();
+        this.timerId = setInterval(() => this.sendCurrentPosition(), this.updateInterval);
+    }
+
+    sendCurrentPosition() {
+        if (!navigator.onLine) return;
+
+        navigator.geolocation.getCurrentPosition(
+            (pos) => {
+                const lat = pos.coords.latitude;
+                const lng = pos.coords.longitude;
+
+                this.lastLat = lat;
+                this.lastLng = lng;
+
+                this.postLocationToServer(lat, lng);
+            },
+            () => {},
+            { enableHighAccuracy: true, timeout: 8000 }
+        );
+    }
+
+    async postLocationToServer(latitude, longitude) {
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
+        try {
+            await fetch('/dashboard/update-location', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': csrfToken || '',
+                },
+                body: JSON.stringify({ latitude, longitude }),
+            });
+        } catch (e) {}
+    }
 }
 
-const intervalId = startLocationUpdates();
+// مقداردهی اولیه پس از بارگذاری DOM
+document.addEventListener('DOMContentLoaded', async () => {
+    window.offlineManager = new SerajOfflineManager();
+    await window.offlineManager.init();
+
+    window.driverTracker = new DriverGPSTracker();
+    window.driverTracker.init();
+});

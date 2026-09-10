@@ -9,7 +9,7 @@ use Livewire\Component;
 
 class Grid extends Component
 {
-    public $orders;
+    public $orders = [];
     protected $listeners = ['refreshOrderList' => '$refresh'];
 
     public function render()
@@ -18,9 +18,19 @@ class Grid extends Component
             "arrangedOrders" => $this->getOrders()
         ]);
     }
+
     private function getOrders()
     {
-        return Order::whereIn('id', $this->orders)
+        if (empty($this->orders) || !is_array($this->orders)) {
+            return collect();
+        }
+
+        $validIds = array_filter(array_map('intval', $this->orders));
+        if (empty($validIds)) {
+            return collect();
+        }
+
+        return Order::whereIn('id', $validIds)
             ->whereHas(
                 'status',
                 fn ($q) => $q->whereIn('name', [
@@ -31,6 +41,7 @@ class Grid extends Component
                 ])
             )
             ->whereDate('time_apply_status', Carbon::today())
-            ->orderByRaw('FIELD(id, ' . implode(',', $this->orders) . ')')->get();
+            ->orderByRaw('FIELD(id, ' . implode(',', $validIds) . ')')
+            ->get();
     }
 }
