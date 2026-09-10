@@ -1,261 +1,366 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Livewire\Driver\Order;
 
+use App\Enums\OrderStatus as OrderStatusEnum;
+use App\Enums\SmsPattern;
 use App\Events\OrderReceivedByDriver;
+use App\Jobs\SendSmsJob;
 use App\Models\CarpetColor;
-use App\Models\Comment;
 use App\Models\Option;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderStatus;
 use App\Models\Property;
-use Filament\Forms\Components\Actions\Action;
-use Filament\Forms\Components\CheckboxList;
-use Filament\Forms\Components\Fieldset;
-use Filament\Forms\Components\Grid;
-use Filament\Forms\Components\Hidden;
-use Filament\Forms\Components\Placeholder;
-use Filament\Forms\Components\Radio;
-use Filament\Forms\Components\Repeater;
-use Filament\Forms\Components\Section;
-use Filament\Forms\Components\Select;
-use Filament\Forms\Components\SpatieMediaLibraryFileUpload;
-use Filament\Forms\Components\Textarea;
-use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Wizard;
-use Filament\Forms\Concerns\InteractsWithForms;
-use Filament\Forms\Contracts\HasForms;
-use Filament\Forms\Form;
-use Filament\Forms\Get;
-use Filament\Forms\Set;
-use Filament\Support\RawJs;
-use Illuminate\Support\HtmlString;
+use App\Services\CarpetPricingService;
+use Carbon\Carbon;
+use Illuminate\Contracts\View\View;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Jantinnerezo\LivewireAlert\LivewireAlert;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use Livewire\WithFileUploads;
 
 #[Title('کارشناسی و تحویل فرش')]
-class EditOrder extends Component implements HasForms
+#[Layout('driver.layouts.app')]
+class EditOrder extends Component
 {
-    use InteractsWithForms;
+    use LivewireAlert;
+    use WithFileUploads;
 
     public Order $order;
-    public ?array $data = [];
+    public int $currentStep = 1;
+
+    // اقلام کارشناسی‌شده
+    public array $inspectionItems = [];
+
+    // خدمات جانبی کل سفارش و یادداشت‌ها
+    public array $selectedGeneralOptions = [];
+    public string $driverNotes = '';
+    public ?string $audioNoteBase64 = null;
+
+    // داده‌های پایه برای انتخاب‌ها
+    public Collection $availableProperties;
+    public Collection $availableColors;
+    public Collection $availableOptions;
+
+    // چک‌لیست عیوب رایج فرش
+    public array $defectDefinitions = [
+        'tear'       => 'پارگی یا سوراخ',
+        'burn'       => 'سوختگی (اتو/ذغال)',
+        'decay'      => 'پوسیدگی ریشه یا چله',
+        'color_run'  => 'رنگ‌دویدگی / تداخل رنگ',
+        'moth'       => 'بیدزدگی',
+        'stain'      => 'لکه چربی یا جوهر شدید',
+        'leather'    => 'شکستگی یا تاشدگی چرم',
+    ];
 
     public function mount(Order $order): void
     {
-        $this->order = $order->load(['customer', 'address', 'items.media', 'otherItems']);
+        $this->order = $order->load(['customer', 'address', 'items.property', 'items.media']);
 
-        $formData = $this->order->toArray();
-        $formData['selected_options'] = $this->order->options ?? Option::where('is_default', true)->pluck('id')->toArray();
+        $this->availableProperties = Property::with('serviceItem.service')->get();
+        $this->availableColors = CarpetColor::all();
+        $this->availableOptions = Option::all();
 
-        $this->form->fill($formData);
+        $this->selectedGeneralOptions = Option::where('is_default', true)->pluck('id')->toArray();
+
+        $this->initInspectionItems();
     }
 
-    public function form(Form $form): Form
+    private function initInspectionItems(): void
     {
-        return $form
-            ->model($this->order)
-            ->schema([
-                Wizard::make([
-                    // مرحله ۱: تأیید مشتری و آدرس
-                    Wizard\Step::make('مشتری و آدرس')
-                        ->icon('heroicon-o-user')
-                        ->schema([
-                            Grid::make(3)->schema([
-                                Placeholder::make('customer_name')
-                                    ->label('نام مشتری')
-                                    ->content(fn () => $this->order->customer?->name ?? 'بدون نام'),
-                                Placeholder::make('customer_phone')
-                                    ->label('شماره همراه')
-                                    ->content(fn () => $this->order->customer?->phone),
-                                Placeholder::make('full_address')
-                                    ->label('آدرس کامل')
-                                    ->content(fn () => $this->order->address?->getFullAddress() ?? 'فاقد آدرس')
-                                    ->columnSpan(3),
-                            ]),
-                        ]),
+        if ($this->order->items->isNotEmpty()) {
+            foreach ($this->order->items as $index => $item) {
+                $options = is_array($item->options) ? $item->options : [];
 
-                    // مرحله ۲: کارشناسی اقلام، متراژ دقیق، رنگ و عکس عیوب
-                    Wizard\Step::make('کارشناسی و متراژ فرش‌ها')
-                        ->icon('heroicon-o-sparkles')
-                        ->schema([
-                            Repeater::make('items')
-                                ->label('لیست فرش‌ها و اقلام تحویلی')
-                                ->relationship('items')
-                                ->defaultItems(1)
-                                ->addActionLabel('+ افزودن فرش جدید')
-                                ->reorderable(false)
-                                ->schema([
-                                    Grid::make(12)->schema([
-                                        Select::make('property_id')
-                                            ->label('نوع فرش و خدمت')
-                                            ->relationship('property', 'name')
-                                            ->getOptionLabelFromRecordUsing(fn (Property $p) => $p->fullTitle . ' (' . number_format($p->price) . ' ت)')
-                                            ->searchable()
-                                            ->preload()
-                                            ->live()
-                                            ->required()
-                                            ->afterStateUpdated(function (Set $set, Get $get, $state) {
-                                                $prop = Property::find($state);
-                                                if ($prop) {
-                                                    $set('unit_price', $prop->price);
-                                                    self::recalculateItemTotal($set, $get);
-                                                }
-                                            })
-                                            ->columnSpan(4),
-
-                                        Select::make('carpet_color_id')
-                                            ->label('رنگ زمینه')
-                                            ->options(CarpetColor::pluck('name', 'id'))
-                                            ->searchable()
-                                            ->preload()
-                                            ->required()
-                                            ->columnSpan(2),
-
-                                        Select::make('dimensions')
-                                            ->label('متراژ استاندارد')
-                                            ->options([
-                                                4  => '۴ متری (۱.۵ × ۲.۲۵)',
-                                                6  => '۶ متری (۲ × ۳)',
-                                                9  => '۹ متری (۲.۵ × ۳.۵)',
-                                                12 => '۱۲ متری (۳ × ۴)',
-                                                24 => '۲۴ متری',
-                                            ])
-                                            ->live()
-                                            ->afterStateUpdated(fn (Set $set, Get $get) => self::recalculateItemTotal($set, $get))
-                                            ->columnSpan(2),
-
-                                        TextInput::make('quantity')
-                                            ->label('تعداد')
-                                            ->numeric()
-                                            ->default(1)
-                                            ->minValue(1)
-                                            ->live()
-                                            ->afterStateUpdated(fn (Set $set, Get $get) => self::recalculateItemTotal($set, $get))
-                                            ->columnSpan(1)
-                                            ->required(),
-
-                                        Hidden::make('unit_price')->default(0),
-
-                                        TextInput::make('sub_total')
-                                            ->label('مبلغ قلم (تومان)')
-                                            ->readOnly()
-                                            ->dehydrated()
-                                            ->columnSpan(3),
-                                    ]),
-
-                                    // بخش ثبت عیوب اولیه و عکس‌برداری در محل
-                                    Section::make('وضعیت سلامت فرش و ثبت عیوب اولیه (قبل از بارگیری)')
-                                        ->icon('heroicon-o-camera')
-                                        ->collapsed()
-                                        ->schema([
-                                            CheckboxList::make('options.defects')
-                                                ->label('عیوب ظاهری مشاهده شده توسط راننده:')
-                                                ->options([
-                                                    'tear'       => 'پارگی یا سوراخ‌شدگی',
-                                                    'burn'       => 'سوختگی (اتوی داغ/ذغال)',
-                                                    'decay'      => 'پوسیدگی ریشه یا چله',
-                                                    'ink_stain'  => 'لکه جوهر یا رنگ‌دویدگی',
-                                                    'oil_stain'  => 'لکه چربی یا چسب شدید',
-                                                    'wear'       => 'ساییدگی خواب فرش',
-                                                ])
-                                                ->columns(3),
-
-                                            SpatieMediaLibraryFileUpload::make('carpet_images')
-                                                ->label('تصویر از عیوب یا کل فرش (جهت ضمیمه در پرونده)')
-                                                ->collection('carpet_images')
-                                                ->disk('media')
-                                                ->multiple()
-                                                ->maxFiles(3)
-                                                ->image()
-                                                ->imageResizeMode('cover')
-                                                ->imageCropAspectRatio('16:9')
-                                                ->imageResizeTargetWidth('1280')
-                                                ->imageResizeTargetHeight('720')
-                                                ->columnSpanFull(),
-                                        ]),
-                                ])
-                                ->columnSpanFull(),
-                        ]),
-
-                    // مرحله ۳: ثبت نهایی و تحویل
-                    Wizard\Step::make('تأیید و تحویل')
-                        ->icon('heroicon-o-check-badge')
-                        ->schema([
-                            Select::make('selected_options')
-                                ->label('خدمات جانبی درخواستی')
-                                ->multiple()
-                                ->options(Option::pluck('name', 'id'))
-                                ->preload()
-                                ->columnSpanFull(),
-
-                            Textarea::make('driver_comment')
-                                ->label('توضیحات یا نکات راننده')
-                                ->rows(3)
-                                ->columnSpanFull(),
-                        ]),
-                ])
-                    ->submitAction(new HtmlString(
-                        '<button type="submit" class="w-full py-3.5 px-8 text-base font-black text-white bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 rounded-2xl shadow-xl shadow-green-500/30 transition transform active:scale-95 flex items-center justify-center gap-2">✓ دریافت فرش‌ها و ثبت در سیستم</button>'
-                    )),
-            ])
-            ->statePath('data');
+                $this->inspectionItems[] = [
+                    'id'                  => $item->id,
+                    'tag_code'            => $options['tag_code'] ?? "{$this->order->id}-" . ($index + 1),
+                    'property_id'         => $item->property_id,
+                    'carpet_color_id'     => $item->carpet_color_id ?? $this->availableColors->first()?->id,
+                    'dimensions'          => (float) $item->dimensions,
+                    'quantity'            => (int) $item->quantity,
+                    'unit_price'          => (int) $item->unit_price,
+                    'sub_total'           => (int) $item->sub_total,
+                    'is_custom_dimension' => false,
+                    'length'              => '',
+                    'width'               => '',
+                    'defects'             => $options['defects'] ?? [],
+                    'defect_pins'         => $options['defect_pins'] ?? [],
+                    'temp_photos'         => [],
+                    'existing_photos'     => $item->getMedia('carpet_images')->map(fn ($m) => $m->getUrl())->toArray(),
+                ];
+            }
+        } else {
+            $this->addEmptyItem();
+        }
     }
 
-    public static function recalculateItemTotal(Set $set, Get $get): void
+    public function addEmptyItem(): void
     {
-        $dims = (float) ($get('dimensions') ?: 1);
-        $qty = (int) ($get('quantity') ?: 1);
-        $unitPrice = (int) ($get('unit_price') ?: 0);
+        $defaultProp = $this->availableProperties->first();
+        $defaultColor = $this->availableColors->first();
+        $itemIndex = count($this->inspectionItems) + 1;
 
-        $subTotal = $dims * $qty * $unitPrice;
-        $set('sub_total', number_format($subTotal));
+        $this->inspectionItems[] = [
+            'id'                  => null,
+            'tag_code'            => "{$this->order->id}-{$itemIndex}",
+            'property_id'         => $defaultProp?->id,
+            'carpet_color_id'     => $defaultColor?->id,
+            'dimensions'          => 12.0,
+            'quantity'            => 1,
+            'unit_price'          => (int) ($defaultProp?->price ?? 0),
+            'sub_total'           => (int) (12.0 * ($defaultProp?->price ?? 0)),
+            'is_custom_dimension' => false,
+            'length'              => '',
+            'width'               => '',
+            'defects'             => [],
+            'defect_pins'         => [],
+            'temp_photos'         => [],
+            'existing_photos'     => [],
+        ];
     }
 
-    public function save()
+    public function removeItem(int $index): void
     {
-        $data = $this->form->getState();
-
-        // ۱. محاسبه جمع کل سفارش
-        $total = 0;
-        foreach ($data['items'] ?? [] as $item) {
-            $dims = (float) ($item['dimensions'] ?? 1);
-            $qty = (int) ($item['quantity'] ?? 1);
-            $unitPrice = (int) ($item['unit_price'] ?? 0);
-            $total += $dims * $qty * $unitPrice;
+        if (count($this->inspectionItems) <= 1) {
+            $this->alert('warning', 'حداقل یک قلم کالا در سفارش الزامی است.');
+            return;
         }
 
-        // ۲. تغییر وضعیت به «تحویل گرفته شده توسط راننده»
-        $receivedStatusId = OrderStatus::where('name', OrderStatus::CARPETS_RECEIVED)->value('id');
+        unset($this->inspectionItems[$index]);
+        $this->inspectionItems = array_values($this->inspectionItems);
+    }
 
-        $this->order->update([
-            'status_id'    => $receivedStatusId,
-            'total'        => $total,
-            'sub_total'    => $total,
-            'collected_at' => Carbon::now(),
-            'options'      => $data['selected_options'] ?? [],
+    public function applyPresetDimension(int $itemIndex, float $dimension): void
+    {
+        if (! isset($this->inspectionItems[$itemIndex])) {
+            return;
+        }
+
+        $this->inspectionItems[$itemIndex]['dimensions'] = $dimension;
+        $this->inspectionItems[$itemIndex]['is_custom_dimension'] = false;
+        $this->recalculateItemSubTotal($itemIndex);
+    }
+
+    public function calculateCustomDimension(int $itemIndex): void
+    {
+        if (! isset($this->inspectionItems[$itemIndex])) {
+            return;
+        }
+
+        $length = (float) ($this->inspectionItems[$itemIndex]['length'] ?? 0);
+        $width = (float) ($this->inspectionItems[$itemIndex]['width'] ?? 0);
+
+        if ($length > 0 && $width > 0) {
+            $calculatedArea = round($length * $width, 2);
+            $this->inspectionItems[$itemIndex]['dimensions'] = $calculatedArea;
+            $this->recalculateItemSubTotal($itemIndex);
+        }
+    }
+
+    public function updatedInspectionItems($value, string $key): void
+    {
+        // وقتی نوع خدمت، متراژ یا تعداد تغییر می‌کند
+        if (str_contains($key, 'property_id') || str_contains($key, 'dimensions') || str_contains($key, 'quantity')) {
+            $segments = explode('.', $key);
+            $itemIndex = (int) $segments[0];
+
+            if (isset($this->inspectionItems[$itemIndex])) {
+                if (str_contains($key, 'property_id')) {
+                    $prop = $this->availableProperties->firstWhere('id', $this->inspectionItems[$itemIndex]['property_id']);
+                    $this->inspectionItems[$itemIndex]['unit_price'] = (int) ($prop?->price ?? 0);
+                }
+                $this->recalculateItemSubTotal($itemIndex);
+            }
+        }
+    }
+
+    public function recalculateItemSubTotal(int $itemIndex): void
+    {
+        $dims = (float) ($this->inspectionItems[$itemIndex]['dimensions'] ?? 1);
+        $qty = (int) ($this->inspectionItems[$itemIndex]['quantity'] ?? 1);
+        $price = (int) ($this->inspectionItems[$itemIndex]['unit_price'] ?? 0);
+
+        $this->inspectionItems[$itemIndex]['sub_total'] = (int) round($dims * $qty * $price);
+    }
+
+    public function toggleDefect(int $itemIndex, string $defectKey): void
+    {
+        if (! isset($this->inspectionItems[$itemIndex])) {
+            return;
+        }
+
+        $defects = $this->inspectionItems[$itemIndex]['defects'];
+
+        if (in_array($defectKey, $defects, true)) {
+            $defects = array_values(array_diff($defects, [$defectKey]));
+        } else {
+            $defects[] = $defectKey;
+        }
+
+        $this->inspectionItems[$itemIndex]['defects'] = $defects;
+    }
+
+    public function addDefectPin(int $itemIndex, float $x, float $y, string $label): void
+    {
+        if (! isset($this->inspectionItems[$itemIndex])) {
+            return;
+        }
+
+        $this->inspectionItems[$itemIndex]['defect_pins'][] = [
+            'x'     => round($x, 1),
+            'y'     => round($y, 1),
+            'label' => $label,
+        ];
+    }
+
+    public function clearDefectPins(int $itemIndex): void
+    {
+        if (isset($this->inspectionItems[$itemIndex])) {
+            $this->inspectionItems[$itemIndex]['defect_pins'] = [];
+        }
+    }
+
+    public function getCalculatedTotalProperty(): int
+    {
+        return (int) collect($this->inspectionItems)->sum('sub_total');
+    }
+
+    public function submitInspection(): void
+    {
+        $this->validate([
+            'inspectionItems'                   => 'required|array|min:1',
+            'inspectionItems.*.property_id'     => 'required|exists:properties,id',
+            'inspectionItems.*.dimensions'      => 'required|numeric|min:0.5',
+            'inspectionItems.*.quantity'        => 'required|integer|min:1',
+            'inspectionItems.*.tag_code'        => 'required|string|max:50',
+            'inspectionItems.*.temp_photos.*'   => 'nullable|image|max:10240',
+        ], [
+            'inspectionItems.*.dimensions.min'    => 'حداقل متراژ باید ۰.۵ متر باشد.',
+            'inspectionItems.*.tag_code.required' => 'شناسه تگ فرش الزامی است.',
         ]);
 
-        // ۳. ثبت توضیحات راننده
-        if (!empty($data['driver_comment'])) {
-            $this->order->comments()->create([
-                'body'           => $data['driver_comment'],
-                'commenter_type' => get_class(auth('driver')->user()),
-                'commenter_id'   => auth('driver')->id(),
+        $totalAmount = $this->calculatedTotal;
+
+        DB::transaction(function () use ($totalAmount) {
+            $receivedStatusId = OrderStatus::where('name', OrderStatusEnum::CARPETS_RECEIVED->value)->value('id');
+
+            // ۱. به‌روزرسانی مشخصات اصلی سفارش (بدون ستون ناموجود options)
+            $this->order->update([
+                'status_id'    => $receivedStatusId,
+                'total'        => $totalAmount,
+                'sub_total'    => $totalAmount,
+                'collected_at' => Carbon::now(),
             ]);
-        }
 
-        // ۴. ارسال رویداد جهت پیامک اطلاع‌رسانی به مشتری
-        event(new OrderReceivedByDriver($this->order));
+            // ۲. ثبت یا به‌روزرسانی اقلام کارشناسی‌شده و الصاق خدمات جانبی به آیتم‌ها
+            $existingItemIds = $this->order->items()->pluck('id')->toArray();
+            $processedItemIds = [];
 
-        session()->flash('message', "سفارش #{$this->order->id} با موفقیت تحویل گرفته شد.");
-        return redirect()->route('driver.orders');
+            foreach ($this->inspectionItems as $itemData) {
+                $optionsPayload = [
+                    'tag_code'    => $itemData['tag_code'],
+                    'defects'     => $itemData['defects'],
+                    'defect_pins' => $itemData['defect_pins'],
+                    'services'    => array_values(array_map('intval', $this->selectedGeneralOptions)),
+                ];
+
+                /** @var OrderItem $orderItem */
+                $orderItem = OrderItem::updateOrCreate(
+                    [
+                        'id'       => $itemData['id'],
+                        'order_id' => $this->order->id,
+                    ],
+                    [
+                        'property_id'     => $itemData['property_id'],
+                        'carpet_color_id' => $itemData['carpet_color_id'],
+                        'dimensions'      => $itemData['dimensions'],
+                        'quantity'        => $itemData['quantity'],
+                        'unit_price'      => (string) $itemData['unit_price'],
+                        'sub_total'       => (string) $itemData['sub_total'],
+                        'options'         => $optionsPayload,
+                        'is_custom'       => 0,
+                    ]
+                );
+
+                $processedItemIds[] = $orderItem->id;
+
+                // ذخیره عکس‌های گرفته‌شده از عیوب در مدیا لایبرری
+                if (! empty($itemData['temp_photos'])) {
+                    foreach ($itemData['temp_photos'] as $photo) {
+                        $orderItem->addMedia($photo->getRealPath())
+                            ->usingFileName('defect_' . time() . '_' . $photo->getClientOriginalName())
+                            ->toMediaCollection('carpet_images');
+                    }
+                }
+            }
+
+            // حذف اقلامی که احیاناً توسط راننده حذف شده‌اند
+            $toDelete = array_diff($existingItemIds, $processedItemIds);
+            if (! empty($toDelete)) {
+                OrderItem::whereIn('id', $toDelete)->delete();
+            }
+
+            // ۳. ذخیره یادداشت راننده و فایل صوتی برای کارخانه
+            if (filled($this->driverNotes) || filled($this->audioNoteBase64)) {
+                $comment = $this->order->comments()->create([
+                    'body'           => $this->driverNotes ?: 'توضیحات کارشناسی راننده در محل',
+                    'commenter_type' => get_class(auth('driver')->user()),
+                    'commenter_id'   => auth('driver')->id(),
+                ]);
+
+                if ($this->audioNoteBase64 && preg_match('/^data:audio\/(\w+);base64,/', $this->audioNoteBase64, $matches)) {
+                    $ext = $matches[1] === 'x-wav' ? 'wav' : $matches[1];
+                    $data = base64_decode(substr($this->audioNoteBase64, strpos($this->audioNoteBase64, ',') + 1));
+                    $tmpStream = fopen('php://temp', 'r+');
+                    fwrite($tmpStream, $data);
+                    rewind($tmpStream);
+
+                    $comment->addMediaFromStream($tmpStream)
+                        ->usingFileName('driver_voice_' . time() . '.' . $ext)
+                        ->toMediaCollection('voice_notes');
+
+                    fclose($tmpStream);
+                }
+            }
+
+            // ۴. ارسال رویداد و پیامک تایید دریافت به مشتری
+            event(new OrderReceivedByDriver($this->order));
+
+            if ($this->order->customer?->phone) {
+                try {
+                    SendSmsJob::dispatch(
+                        $this->order->customer->phone,
+                        SmsPattern::ORDER_RECEIVED,
+                        [
+                            $this->order->customer->name ?? 'مشتری گرامی',
+                            (string) $this->order->id,
+                            verta($this->order->collected_at)->format('Y/m/d H:i'),
+                            number_format($totalAmount),
+                        ]
+                    );
+                } catch (\Throwable $e) {
+                    Log::warning('SMS Sending Failed: ' . $e->getMessage());
+                }
+            }
+        });
+
+        $this->alert('success', "سفارش #{$this->order->id} با موفقیت تحویل گرفته و رسید صادر شد.", [
+            'position' => 'center',
+            'timer' => 3500,
+        ]);
+
+        $this->redirect(route('driver.orders'));
     }
 
-    #[Layout('driver.layouts.app')]
-    public function render()
+    public function render(): View
     {
         return view('livewire.driver.order.edit-order');
     }
