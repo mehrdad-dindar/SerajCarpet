@@ -10,6 +10,7 @@
     <link rel="apple-touch-icon" href="{{ asset('panel/img/apple-icon.png') }}" />
 
     <title>{{ isset($title) ? $title . ' - ناوگان سراج' : 'پنل راننده - قالیشویی سراج' }}</title>
+    <meta name="csrf-token" content="{{ csrf_token() }}">
 
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -31,6 +32,14 @@
         }
     </style>
 </head>
+{{-- نوار وضعیت زنده شبکه و هشدارهای آفلاین --}}
+<div class="max-w-lg mx-auto px-4 mt-2">
+    <div id="driver-network-badge" class="hidden"></div>
+    <div class="hidden flex items-center justify-between p-2.5 rounded-2xl bg-amber-500 text-white font-bold text-xs mt-1 shadow-md">
+        <span>سفارشات ذخیره‌شده در حافظه آفلاین:</span>
+        <span id="pending-sync-count" class="font-mono bg-white/20 px-2 py-0.5 rounded-lg">0 معوقه</span>
+    </div>
+</div>
 
 <body class="h-full text-slate-800 dark:text-slate-100 antialiased flex flex-col justify-between selection:bg-amber-500 selection:text-white">
 <x-srj-notifications />
@@ -42,9 +51,13 @@
             {{ mb_substr(auth('driver')->user()?->name ?? 'ر', 0, 1) }}
         </div>
         <div>
-            <h1 class="text-sm font-extrabold leading-tight text-slate-900 dark:text-white">
-                {{ auth('driver')->user()?->name ?? 'راننده محترم' }}
-            </h1>
+            <div class="flex items-center gap-1.5">
+                <h1 class="text-sm font-extrabold leading-tight text-slate-900 dark:text-white">
+                    {{ auth('driver')->user()?->name ?? 'راننده محترم' }}
+                </h1>
+                {{-- نشانگر زنده ارسال GPS --}}
+                <span id="driver-gps-indicator" class="w-2 h-2 rounded-full bg-slate-300" title="در حال بررسی موقعیت"></span>
+            </div>
             <div class="flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400 font-bold">
                 <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                 <span>{{ shiftSettings()->getCurrentShiftTitle() ?: 'شیفت فعال' }}</span>

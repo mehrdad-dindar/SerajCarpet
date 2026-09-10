@@ -185,25 +185,61 @@
                     </div>
                 </div>
 
-                {{-- ۵. عکاسی از فرش و عیوب --}}
-                <div>
+                {{-- ۵. عکاسی با فشرده‌سازی خودکار کمتر از ۲۵۰ کیلوبایت --}}
+                <div
+                    x-data="{
+                        isCompressing: false,
+                        async handlePhotoCapture(event) {
+                            const files = event.target.files;
+                            if (!files || files.length === 0) return;
+
+                            this.isCompressing = true;
+                            const compressedFiles = [];
+
+                            for (let i = 0; i < files.length; i++) {
+                                try {
+                                    const compressed = await window.compressImage(files[i], 1280, 1280, 0.72);
+                                    compressedFiles.push(compressed);
+                                } catch (e) {
+                                    compressedFiles.push(files[i]);
+                                }
+                            }
+
+                            // آپلود فایل‌های بهینه‌شده به متغیر لایووایر
+                            @this.uploadMultiple('inspectionItems.{{ $index }}.temp_photos', compressedFiles, () => {
+                                this.isCompressing = false;
+                            }, () => {
+                                this.isCompressing = false;
+                                alert('خطا در بارگذاری تصویر');
+                            });
+                        }
+                    }"
+                >
                     <label class="text-[11px] font-bold text-slate-500 block mb-1.5">تصاویر عیوب اولیه یا کل فرش:</label>
                     <div class="flex items-center gap-3">
                         <label class="flex-1 py-3 px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer active:scale-95 transition">
                             <svg class="w-5 h-5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
-                            <span>عکاسی با دوربین گوشی</span>
-                            <input type="file" wire:model="inspectionItems.{{ $index }}.temp_photos" accept="image/*" capture="environment" multiple class="hidden" />
+                            <span x-show="!isCompressing">عکاسی با دوربین گوشی</span>
+                            <span x-show="isCompressing" class="text-amber-600 animate-pulse">در حال بهینه‌سازی حجم عکس...</span>
+                            <input
+                                type="file"
+                                accept="image/*"
+                                capture="environment"
+                                multiple
+                                x-on:change="handlePhotoCapture($event)"
+                                class="hidden"
+                            />
                         </label>
                     </div>
 
-                    {{-- پیش‌نمایش عکس‌های ذخیره شده یا جدید --}}
+                    {{-- پیش‌نمایش عکس‌ها --}}
                     @if(! empty($item['temp_photos']) || ! empty($item['existing_photos']))
                         <div class="flex items-center gap-2 mt-2.5 overflow-x-auto pb-1">
                             @foreach($item['existing_photos'] as $photoUrl)
                                 <img src="{{ $photoUrl }}" class="w-14 h-14 object-cover rounded-xl border border-slate-200 dark:border-slate-700 shrink-0" />
                             @endforeach
                             @foreach($item['temp_photos'] as $tempPhoto)
-                                <img src="{{ $tempPhoto->temporaryUrl() }}" class="w-14 h-14 object-cover rounded-xl border-2 border-amber-500 shrink-0" />
+                                <img src="{{ $tempPhoto->temporaryUrl() }}" class="w-14 h-14 object-cover rounded-xl border-2 border-emerald-500 shrink-0 shadow-sm" />
                             @endforeach
                         </div>
                     @endif
@@ -316,8 +352,29 @@
         </div>
     </div>
 
-    {{-- جمع کل و دکمه تایید نهایی و صدور رسید دیجیتال --}}
-    <div class="bg-gradient-to-l from-slate-900 to-slate-800 text-white p-6 rounded-3xl shadow-xl space-y-4">
+    {{-- دکمه تایید نهایی و صدور رسید دیجیتال با بررسی وضعیت اینترنت --}}
+    <div
+        x-data="{
+            async submitWithOfflineCheck() {
+                if (!navigator.onLine) {
+                    const payload = {
+                        order_id: {{ $order->id }},
+                        items: @this.get('inspectionItems'),
+                        driver_notes: @this.get('driverNotes'),
+                        audio_note: @this.get('audioNoteBase64'),
+                        timestamp: Date.now()
+                    };
+                    await window.offlineManager.savePendingInspection(payload);
+                    await window.offlineManager.checkPendingQueue();
+                    alert('اتصال اینترنت برقرار نیست. داده‌های کارشناسی با موفقیت در حافظه گوشی ذخیره شد و به محض وصل شدن اینترنت برای کارخانه مخابره خواهد شد.');
+                    window.location.href = '{{ route('driver.orders') }}';
+                    return;
+                }
+                @this.call('submitInspection');
+            }
+        }"
+        class="bg-gradient-to-l from-slate-900 to-slate-800 text-white p-6 rounded-3xl shadow-xl space-y-4"
+    >
         <div class="flex items-center justify-between">
             <span class="text-xs font-bold text-slate-300">مجموع برآورد هزینه کارشناسی:</span>
             <span class="text-2xl font-black font-mono text-amber-400">
@@ -326,8 +383,7 @@
         </div>
 
         <button
-            wire:click="submitInspection"
-            wire:loading.attr="disabled"
+            x-on:click="submitWithOfflineCheck()"
             type="button"
             class="w-full py-4 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 active:scale-95 text-white font-black text-base rounded-2xl flex items-center justify-center gap-2 shadow-lg shadow-green-500/30 transition"
         >

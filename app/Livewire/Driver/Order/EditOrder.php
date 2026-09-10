@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Jantinnerezo\LivewireAlert\LivewireAlert;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\On;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 use Livewire\WithFileUploads;
@@ -363,5 +364,32 @@ class EditOrder extends Component
     public function render(): View
     {
         return view('livewire.driver.order.edit-order');
+    }
+
+    /**
+     * همگام‌سازی بسته کارشناسی ذخیره‌شده در IndexedDB هنگام قطعی اینترنت
+     */
+    #[On('sync-offline-order')]
+    public function syncOfflineOrder(array $payload): void
+    {
+        $orderId = (int) ($payload['order_id'] ?? 0);
+
+        if ($orderId !== $this->order->id) {
+            return;
+        }
+
+        if (! empty($payload['items'])) {
+            $this->inspectionItems = $payload['items'];
+        }
+
+        if (! empty($payload['driver_notes'])) {
+            $this->driverNotes = (string) $payload['driver_notes'];
+        }
+
+        if (! empty($payload['audio_note'])) {
+            $this->audioNoteBase64 = (string) $payload['audio_note'];
+        }
+
+        $this->submitInspection();
     }
 }

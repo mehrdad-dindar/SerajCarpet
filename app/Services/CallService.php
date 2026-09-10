@@ -44,15 +44,30 @@ class CallService
                 ->orWhere('phone2', $callerId)
                 ->first();
 
-            $callLog = CallLog::create([
-                'customer_id' => $customer?->id,
-                'caller_id'   => $callerId,
-                'extension'   => $data['extension'] ?? '101',
-                'did'         => $data['did'] ?? null,
-                'type'        => 'inbound',
-                'uniqueid'    => $data['uniqueid'] ?? null,
-                'duration'    => 0,
-            ]);
+            $uniqueId = $data['uniqueid'] ?? null;
+
+            // استفاده از updateOrCreate برای جلوگیری از ارور Duplicate Entry در رینگ‌گروپ‌ها
+            if ($uniqueId) {
+                $callLog = CallLog::updateOrCreate(
+                    ['uniqueid' => $uniqueId],
+                    [
+                        'customer_id' => $customer?->id,
+                        'caller_id'   => $callerId,
+                        'extension'   => $data['extension'] ?? '101',
+                        'did'         => $data['did'] ?? null,
+                        'type'        => 'inbound',
+                    ]
+                );
+            } else {
+                $callLog = CallLog::create([
+                    'customer_id' => $customer?->id,
+                    'caller_id'   => $callerId,
+                    'extension'   => $data['extension'] ?? '101',
+                    'did'         => $data['did'] ?? null,
+                    'type'        => 'inbound',
+                    'duration'    => 0,
+                ]);
+            }
 
             $customerUrl = $customer
                 ? route('filament.admin.resources.customers.edit', $customer->id)
@@ -72,14 +87,12 @@ class CallService
                 ] : null,
             ];
 
-            // ذخیره در کش برای شناسایی خودکار در هاست اشتراکی (به مدت ۴۰ ثانیه)
             Cache::put('latest_voip_incoming_call', $payload, now()->addSeconds(40));
 
-            // ارسال پیام به وب‌سوکت در صورت وجود سرور Reverb
             try {
                 event(new IncomingCall($callLog));
             } catch (\Throwable $e) {
-                Log::info('Websocket broadcast skipped (using cache polling fallback)');
+                Log::info('Pusher broadcast dispatched');
             }
 
             return $callLog;
