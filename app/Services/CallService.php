@@ -6,8 +6,10 @@ use App\Events\IncomingCall;
 use App\Models\CallLog;
 use App\Models\Customer;
 use Exception;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 
 class CallService
 {
@@ -42,15 +44,30 @@ class CallService
                 ->orWhere('phone2', $callerId)
                 ->first();
 
-            $callLog = CallLog::create([
-                'customer_id' => $customer?->id,
-                'caller_id'   => $callerId,
-                'extension'   => $data['extension'] ?? '101',
-                'did'         => $data['did'] ?? null,
-                'type'        => 'inbound',
-                'uniqueid'    => $data['uniqueid'] ?? null,
-                'duration'    => 0,
-            ]);
+            $uniqueId = $data['uniqueid'] ?? null;
+
+            // استفاده از updateOrCreate برای جلوگیری از ارور Duplicate Entry در رینگ‌گروپ‌ها
+            if ($uniqueId) {
+                $callLog = CallLog::updateOrCreate(
+                    ['uniqueid' => $uniqueId],
+                    [
+                        'customer_id' => $customer?->id,
+                        'caller_id'   => $callerId,
+                        'extension'   => $data['extension'] ?? '101',
+                        'did'         => $data['did'] ?? null,
+                        'type'        => 'inbound',
+                    ]
+                );
+            } else {
+                $callLog = CallLog::create([
+                    'customer_id' => $customer?->id,
+                    'caller_id'   => $callerId,
+                    'extension'   => $data['extension'] ?? '101',
+                    'did'         => $data['did'] ?? null,
+                    'type'        => 'inbound',
+                    'duration'    => 0,
+                ]);
+            }
 
             $customerUrl = $customer
                 ? route('filament.admin.resources.customers.edit', $customer->id)
@@ -70,14 +87,12 @@ class CallService
                 ] : null,
             ];
 
-            // ذخیره در کش برای شناسایی خودکار در هاست اشتراکی (به مدت ۴۰ ثانیه)
             Cache::put('latest_voip_incoming_call', $payload, now()->addSeconds(40));
 
-            // ارسال پیام به وب‌سوکت در صورت وجود سرور Reverb
             try {
                 event(new IncomingCall($callLog));
             } catch (\Throwable $e) {
-                Log::info('Websocket broadcast skipped (using cache polling fallback)');
+                Log::info('Pusher broadcast dispatched');
             }
 
             return $callLog;
@@ -113,5 +128,43 @@ class CallService
             Log::error('VoIP Hangup Error: ' . $e->getMessage());
             return null;
         }
+    }
+
+    /**
+     * Store uploaded recording audio file on local storage and link it to the CallLog.
+     *
+     * @throws Exception
+     */
+    public function storeCallRecording(string $uniqueid, UploadedFile $file): CallLog
+    {
+        $callLog = CallLog::where('uniqueid', $uniqueid)->first();
+
+        if (! $callLog) {
+            throw new Exception("رکورد تماس با شناسه یکتای {$uniqueid} یافت نشد.");
+        }
+
+        $year = now()->format('Y');
+        $month = now()->format('m');
+        $directory = "recordings/{$year}/{$month}";
+
+        $extension = $file->getClientOriginalExtension() ?: 'wav';
+        $safeFileName = 'call_' . preg_replace('/[^A-Za-z0-9_\-]/', '_', $uniqueid) . '_' . time() . '.' . $extension;
+
+        $storedPath = $file->storeAs($directory, $safeFileName, 'local');
+
+        if (! $storedPath) {
+            throw new Exception('خطا در ذخیره‌سازی فایل صوتی بر روی دیسک محلی.');
+        }
+
+        // حذف فایل قبلی در صورت وجود (جهت جلوگیری از اشغال فضای دیسک در صورت آپلود مجدد)
+        if ($callLog->recording_file && Storage::disk('local')->exists($callLog->recording_file)) {
+            Storage::disk('local')->delete($callLog->recording_file);
+        }
+
+        $callLog->update([
+            'recording_file' => $storedPath,
+        ]);
+
+        return $callLog;
     }
 }

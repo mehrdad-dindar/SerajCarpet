@@ -5,12 +5,15 @@ use App\Http\Controllers\Customer\InvoiceController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DriverLocationController;
 use App\Http\Controllers\PropertyController;
+use App\Http\Controllers\VoipRecordingController;
 use App\Livewire\Auth\Login;
 use App\Livewire\Customer\Addresses;
 use App\Livewire\Customer\Invoice as CustomerInvoices;
 use App\Livewire\Customer\Invoice\Show as CustomerInvoiceShow;
 use App\Livewire\Customer\Panel as CustomerPanel;
+use App\Livewire\Driver\MapView;
 use App\Livewire\Driver\Order\CreateWizard;
+use App\Livewire\Driver\Order\DeliverOrder;
 use App\Livewire\Driver\Order\EditOrder;
 use App\Livewire\Driver\Orders as DriverOrders;
 use App\Livewire\Driver\Panel as DriverPanel;
@@ -90,6 +93,8 @@ Route::middleware(['auth:driver'])->prefix('dashboard')->group(function () {
     Route::get('/', DriverPanel::class)->name('driver.panel.index');
     Route::get('/orders', DriverOrders::class)->name('driver.orders');
     Route::get('/orders/{order}/edit', EditOrder::class)->name('driver.orders.edit');
+    Route::get('/orders/{order}/deliver', DeliverOrder::class)->name('driver.orders.deliver');
+    Route::get('/map', MapView::class)->name('driver.map');
     Route::get('/profile', DriverProfile::class)->name('driver.panel.profile');
     Route::get('/order/wizard', CreateWizard::class)->name('driver.order.wizard');
     Route::get('/customers', CustomerController::class)->name('customer.index');
@@ -99,6 +104,6 @@ Route::middleware(['auth:driver'])->prefix('dashboard')->group(function () {
 });
 
 Route::middleware(['auth'])->group(function () {
-    Route::get('/voip/recordings/{callLog}', [\App\Http\Controllers\VoipRecordingController::class, 'stream'])
+    Route::get('/voip/recordings/{callLog}', [VoipRecordingController::class, 'stream'])
         ->name('voip.recordings.stream');
 });

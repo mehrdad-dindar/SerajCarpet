@@ -4,6 +4,8 @@ namespace MehrdadDindar\FilamentPorsline;
 
 use Filament\FilamentManager;
 use Illuminate\Support\ServiceProvider;
+use MehrdadDindar\FilamentPorsline\Console\Commands\SyncPorslineSurveys;
+use MehrdadDindar\FilamentPorsline\Console\Commands\TestPorslineConnection;
 use MehrdadDindar\FilamentPorsline\Filament\Resources\SurveyResource;
 use MehrdadDindar\FilamentPorsline\Filament\Resources\SurveyResponseResource;
 
@@ -15,6 +17,10 @@ class FilamentPorslineServiceProvider extends ServiceProvider
             __DIR__ . '/../config/filament-porsline.php',
             'filament-porsline'
         );
+
+        $this->app->singleton(PorslineService::class, function () {
+            return new PorslineService();
+        });
     }
 
     public function boot(): void
@@ -24,7 +30,8 @@ class FilamentPorslineServiceProvider extends ServiceProvider
 
         if ($this->app->runningInConsole()) {
             $this->commands([
-                \MehrdadDindar\FilamentPorsline\Console\Commands\TestPorslineConnection::class,
+                TestPorslineConnection::class,
+                SyncPorslineSurveys::class
             ]);
         }
 

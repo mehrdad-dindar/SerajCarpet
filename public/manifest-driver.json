@@ -1,0 +1,27 @@
+{
+    "name": "سفارشات ناوگان قالیشویی سراج",
+    "short_name": "سراج راننده",
+    "description": "پنل اختصاصی رانندگان قالیشویی سراج جهت بارگیری، کارشناسی و تحویل فرش",
+    "start_url": "/dashboard",
+    "scope": "/dashboard",
+    "display": "standalone",
+    "orientation": "portrait",
+    "background_color": "#0f172a",
+    "theme_color": "#f59e0b",
+    "dir": "rtl",
+    "lang": "fa-IR",
+    "icons": [
+        {
+            "src": "/panel/img/apple-icon.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "any maskable"
+        },
+        {
+            "src": "/panel/img/apple-icon.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "any maskable"
+        }
+    ]
+}

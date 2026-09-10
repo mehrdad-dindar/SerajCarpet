@@ -1,42 +1,44 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Controllers;
 
 use App\Models\CallLog;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Http;
-use Symfony\Component\HttpFoundation\StreamedResponse;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\Response;
 
 class VoipRecordingController extends Controller
 {
     /**
-     * دانلود یا استریم فایل ضبط شده از سرور ایزابل
+     * Stream or download locally stored recorded call audio file safely.
      */
-    public function stream(Request $request, CallLog $callLog): mixed
+    public function stream(Request $request, CallLog $callLog): Response
     {
         if (blank($callLog->recording_file)) {
-            abort(404, 'فایل ضبط شده‌ای برای این تماس موجود نیست.');
+            abort(404, 'فایل ضبط شده‌ای برای این تماس ثبت نشده است.');
         }
 
-        $issabelHost = env('ISSABEL_HOST');
-        $issabelSecret = env('VOIP_API_KEY');
+        $disk = Storage::disk('local');
 
-        // آدرس دانلود امن فایل از وب‌سرویس ایزابل
-        $fileUrl = "http://{$issabelHost}/recordings/download.php?file=" . urlencode($callLog->recording_file) . "&key=" . $issabelSecret;
-
-        try {
-            $response = Http::timeout(30)->get($fileUrl);
-
-            if ($response->successful()) {
-                return response($response->body(), 200, [
-                    'Content-Type' => 'audio/wav',
-                    'Content-Disposition' => 'inline; filename="' . basename($callLog->recording_file) . '"',
-                ]);
-            }
-        } catch (\Exception $e) {
-            \Log::error('Recording Stream Failed: ' . $e->getMessage());
+        if (! $disk->exists($callLog->recording_file)) {
+            abort(404, 'فایل فیزیکی مکالمه بر روی هاست یافت نشد.');
         }
 
-        abort(404, 'امکان دریافت فایل صوتی از سرور ایزابل میسر نشد.');
+        $fullPath = $disk->path($callLog->recording_file);
+        $mimeType = $disk->mimeType($callLog->recording_file) ?: 'audio/wav';
+
+        $disposition = $request->boolean('download') ? 'attachment' : 'inline';
+
+        $response = new BinaryFileResponse($fullPath);
+        $response->headers->set('Content-Type', $mimeType);
+        $response->setContentDisposition(
+            $disposition,
+            basename($callLog->recording_file)
+        );
+
+        return $response;
     }
 }

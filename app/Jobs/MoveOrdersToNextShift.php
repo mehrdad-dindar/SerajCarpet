@@ -1,102 +1,183 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Jobs;
 
+use App\Models\OptimizedRoute;
 use App\Models\Order;
 use App\Models\OrderStatus;
+use App\Models\User;
 use App\Settings\ShiftSettings;
 use Carbon\Carbon;
 use Exception;
+use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 class MoveOrdersToNextShift implements ShouldQueue
 {
-    use Queueable;
-//    public $tries = 5;
+    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    protected string $endOfShift;
+    public string $endOfShift;
+    public bool $force;
 
-    protected array $timeSlots;
+    public function __construct(string $endOfShift, bool $force = false)
+    {
+        $this->endOfShift = strlen($endOfShift) === 5 ? $endOfShift : substr($endOfShift, 0, 5);
+        $this->force = $force;
+    }
 
     public function failed(Exception $exception): void
     {
-        Log::warning($exception->getMessage());
+        Log::error('MoveOrdersToNextShift Failed: ' . $exception->getMessage(), [
+            'endOfShift' => $this->endOfShift,
+        ]);
     }
 
-
-    /**
-     * Create a new job instance.
-     */
-    public function __construct($endOfShift)
+    public function handle(ShiftSettings $settings): int
     {
-        $this->endOfShift = $endOfShift;
-        $this->timeSlots = ShiftSettings::getTodayShifts();
-    }
-
-    /**
-     * Execute the job.
-     */
-    public function handle(): void
-    {
-        $orders = $this->getPendingOrders();
-
-        if ($orders->count()) {
-            $this->moveOrdersToNextShift($orders);
+        if (! $this->force && ! ($settings->auto_move_enabled ?? true)) {
+            Log::info('انتقال خودکار شیفت غیرفعال است.');
+            return 0;
         }
+
+        $orders = $this->getPendingOrders($settings);
+
+        if ($orders->isEmpty()) {
+            return 0;
+        }
+
+        $nextShiftStartAt = $this->getNextShiftStartAt($settings);
+
+        if (! $nextShiftStartAt) {
+            Log::error('امکان محاسبه شیفت بعدی وجود ندارد؛ بازه معتبری تعریف نشده است.');
+            return 0;
+        }
+
+        $movedCount = 0;
+        $affectedDriverIds = [];
+        $systemUser = auth()->user() ?? User::first();
+
+        DB::transaction(function () use ($orders, $nextShiftStartAt, $settings, $systemUser, &$movedCount, &$affectedDriverIds): void {
+            foreach ($orders as $order) {
+                // جلوگیری از ارسال تکی درخواست به API نشان درون حلقه
+                $order->setUpdateDirection(false);
+                $order->time_apply_status = $nextShiftStartAt;
+                $order->save();
+
+                if ($order->driver_id) {
+                    $affectedDriverIds[] = (int) $order->driver_id;
+                }
+
+                if (! empty($settings->move_log_comment)) {
+                    $order->comments()->create([
+                        'body'           => $settings->move_log_comment . ' (ساعت جدید: ' . verta($nextShiftStartAt)->format('Y/m/d H:i') . ')',
+                        'commenter_type' => $systemUser ? get_class($systemUser) : User::class,
+                        'commenter_id'   => $systemUser?->id ?? 1,
+                    ]);
+                }
+
+                $movedCount++;
+            }
+        });
+
+        // محاسبه مجدد مسیر بهینه رانندگان به صورت تجمیعی پس از تراکنش
+        $uniqueDriverIds = array_values(array_unique(array_filter($affectedDriverIds)));
+        if (! empty($uniqueDriverIds)) {
+            try {
+                app(OptimizedRoute::class)->calculateRoute($uniqueDriverIds);
+            } catch (\Throwable $e) {
+                Log::warning('خطا در محاسبه مجدد مسیر نشان پس از جابجایی شیفت: ' . $e->getMessage());
+            }
+        }
+
+        Log::info("تعداد {$movedCount} سفارش معوق با موفقیت به زمان {$nextShiftStartAt->toDateTimeString()} منتقل شدند.");
+
+        return $movedCount;
     }
 
-    private function getPendingOrders()
+    private function getPendingOrders(ShiftSettings $settings): Collection
     {
-        return Order::whereDate('time_apply_status', Carbon::today())
-            ->whereTime('time_apply_status', '<', $this->endOfShift)
-            ->whereIn('status_id', OrderStatus::whereIn(
-                'name',
-                [
-                    OrderStatus::IN_COLLECTIVE_LIST,
-                    OrderStatus::IN_DISTRIBUTION_LIST,
-                    OrderStatus::REVISITING_DRIVER,
-                ]
-            )->pluck('id'))
+        $statusIds = $settings->movable_status_ids ?? [];
+
+        if (empty($statusIds)) {
+            $statusIds = OrderStatus::whereIn('name', [
+                OrderStatus::RESERVED,
+                OrderStatus::IN_COLLECTIVE_LIST,
+                OrderStatus::IN_DISTRIBUTION_LIST,
+                OrderStatus::REVISITING_DRIVER,
+            ])->pluck('id')->toArray();
+        }
+
+        $nowTehran = Carbon::now('Asia/Tehran');
+        $todayStr = $nowTehran->toDateString();
+        $endTimeWithSeconds = "{$this->endOfShift}:59";
+
+        return Order::query()
+            ->whereIn('status_id', $statusIds)
             ->whereNull('collected_at')
+            ->where(function ($query) use ($todayStr, $endTimeWithSeconds): void {
+                // پوشش سفارشات مانده از روزهای قبل به همراه سفارشات گذشته امروز
+                $query->whereDate('time_apply_status', '<', $todayStr)
+                    ->orWhere(function ($sub) use ($todayStr, $endTimeWithSeconds): void {
+                        $sub->whereDate('time_apply_status', $todayStr)
+                            ->whereTime('time_apply_status', '<=', $endTimeWithSeconds);
+                    });
+            })
             ->get();
     }
 
-    private function moveOrdersToNextShift($orders): void
+    private function getNextShiftStartAt(ShiftSettings $settings): ?Carbon
     {
-        $nextShiftStartAt = $this->getNextShiftStartAt();
-        foreach ($orders as $order) {
-            $order->time_apply_status = $nextShiftStartAt ?? $order->time_apply_status;
-            $order->save();
+        // ۱. بررسی شیفت‌های باقیمانده در روز جاری
+        $todayShifts = ShiftSettings::getTodayShifts();
+        $foundCurrent = false;
+
+        foreach ($todayShifts as $startTime => $timeRange) {
+            if ($foundCurrent) {
+                return $this->parseTimeToCarbon(Carbon::today('Asia/Tehran'), (string) $startTime);
+            }
+
+            if (str_contains((string) $timeRange, $this->endOfShift)) {
+                $foundCurrent = true;
+            }
         }
+
+        // ۲. جستجو در روزهای آینده (تا ۷ روز بعد) برای اولین شیفت معتبر
+        $daysForward = max(1, (int) ($settings->days_forward ?? 1));
+
+        for ($i = 1; $i <= max(7, $daysForward); $i++) {
+            $targetDate = Carbon::today('Asia/Tehran')->addDays($i);
+            $dayShifts = ShiftSettings::getDayShifts($targetDate->toDateString());
+
+            if (! empty($dayShifts)) {
+                foreach ($dayShifts as $shiftGroup) {
+                    if (! empty($shiftGroup)) {
+                        $firstStartTime = array_key_first($shiftGroup);
+                        if ($firstStartTime !== null && $firstStartTime !== '') {
+                            return $this->parseTimeToCarbon($targetDate, (string) $firstStartTime);
+                        }
+                    }
+                }
+            }
+        }
+
+        // فال‌بک پیش‌فرض: فردا ساعت ۰۹:۰۰ صبح به وقت تهران
+        return Carbon::tomorrow('Asia/Tehran')->setTime(9, 0, 0);
     }
 
-    private function getNextShiftStartAt()
+    private function parseTimeToCarbon(Carbon $date, string $time): Carbon
     {
-        $nextKey = null;
+        $parts = explode(':', $time);
+        $hour = isset($parts[0]) && is_numeric($parts[0]) ? (int) $parts[0] : 9;
+        $minute = isset($parts[1]) && is_numeric($parts[1]) ? (int) $parts[1] : 0;
 
-        foreach ($this->timeSlots as $key => $value) {
-            if (strpos($value, $this->endOfShift) !== false) {
-                next($this->timeSlots);
-                $nextKey = key($this->timeSlots);
-                break;
-            }
-            next($this->timeSlots);
-        }
-
-        if ($nextKey !== null) {
-            $nextShift = Carbon::today()->setTime(explode(':', $nextKey)[0], explode(':', $nextKey)[1]);
-
-            return $nextShift;
-        } else {
-            $tomorrowShiftStart = array_key_first(ShiftSettings::getTomorrowShifts());
-            $nextShift = Carbon::tomorrow()->setTime(
-                explode(':', $tomorrowShiftStart)[0],
-                explode(':', $tomorrowShiftStart)[1]
-            );
-
-            return $nextShift;
-        }
+        return $date->copy()->setTime($hour, $minute, 0);
     }
 }
