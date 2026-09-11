@@ -585,7 +585,28 @@ class OrdersRelationManager extends RelationManager
                 }),*/
             ])
             ->headerActions([
-                Tables\Actions\CreateAction::make(),
+                Tables\Actions\CreateAction::make()
+                    ->mutateFormDataUsing(function (array $data): array {
+                        if (
+                            isset($data['reservation_date'], $data['reservation_time'])
+                        ) {
+                            $data['time_apply_status'] = Carbon::parse(
+                                "{$data['reservation_date']} {$data['reservation_time']}"
+                            );
+                        }
+
+                        if (isset($data['options'])) {
+                            $data['options'] = array_map('intval', $data['options']);
+                        }
+
+                        unset(
+                            $data['reservation_date'],
+                            $data['reservation_time'],
+                            $data['comment']
+                        );
+
+                        return $data;
+                    }),
             ])
             ->actions([
                 Tables\Actions\ActionGroup::make([
