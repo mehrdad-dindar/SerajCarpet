@@ -79,6 +79,27 @@
                         </h3>
                         <span class="text-[10px] font-mono text-slate-400">#{{ $order->id }}</span>
                     </div>
+
+                    {{-- نمایش نشان‌های مجاز برای راننده --}}
+                    @if($order->customer && $order->customer->driverVisibleBadges->isNotEmpty())
+                        <div class="flex items-center gap-1.5 flex-wrap my-1.5">
+                            @foreach($order->customer->driverVisibleBadges as $badge)
+                                @php
+                                    $badgeColorClass = match ($badge->color) {
+                                        'danger'  => 'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300 border-rose-200 dark:border-rose-800',
+                                        'warning' => 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 border-amber-200 dark:border-amber-800',
+                                        'success' => 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800',
+                                        'info'    => 'bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300 border-sky-200 dark:border-sky-800',
+                                        default   => 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700',
+                                    };
+                                @endphp
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-black border flex items-center gap-1 {{ $badgeColorClass }}">
+                                    <span>{{ $badge->name }}</span>
+                                </span>
+                            @endforeach
+                        </div>
+                    @endif
+
                     <div class="flex items-center gap-2 mt-1">
                         <span class="text-xs font-mono text-slate-500 dark:text-slate-400" dir="ltr">
                             {{ $order->customer?->phone }}
@@ -96,6 +117,19 @@
                 {{ $order->getStatusLabel() }}
             </span>
         </div>
+
+        {{-- نمایش کادر هشدارهای مهم دفتر برای راننده درباره این مشتری --}}
+        @if($order->customer && $order->customer->driverVisibleComments->isNotEmpty())
+            <div class="my-3 p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs space-y-1.5">
+                <div class="flex items-center gap-1.5 font-bold text-amber-800 dark:text-amber-300 text-[11px]">
+                    <svg class="w-4 h-4 text-amber-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                    <span>یادداشت ضروری دفتر برای راننده:</span>
+                </div>
+                @foreach($order->customer->driverVisibleComments as $driverComment)
+                    <p class="text-[11px] leading-relaxed font-medium pr-5">{{ $driverComment->body }}</p>
+                @endforeach
+            </div>
+        @endif
 
         {{-- بدنه کارت: جزئیات آدرس --}}
         <div class="py-3.5 space-y-2">

@@ -37,7 +37,11 @@ class Card extends Component
 
     public function mount(Order $order, ?int $stopNumber = null): void
     {
-        $this->order = $order;
+        $this->order = $order->loadMissing([
+            'customer.driverVisibleBadges',
+            'customer.driverVisibleComments.commenter',
+            'address',
+        ]);
         $this->stopNumber = $stopNumber;
         $this->getMapUrl();
         $this->comment = $this->getLastAdminComment();
