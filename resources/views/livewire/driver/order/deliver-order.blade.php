@@ -1,24 +1,47 @@
 <div class="space-y-5 pb-12" dir="rtl" wire:poll.3s="checkInvoicePaymentStatus">
 
     {{-- هدر مشخصات مشتری و سفارش --}}
-    <div class="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center justify-between">
-        <div>
-            <span class="text-[10px] font-bold text-sky-600 dark:text-sky-400 block">تحویل فرش‌های تمیز به مشتری</span>
-            <h2 class="text-base font-black text-slate-900 dark:text-white mt-0.5">
-                {{ $order->customer?->name ?? 'مشتری محترم' }} (#{{ $order->id }})
-            </h2>
-            <span class="text-xs font-mono text-slate-500" dir="ltr">{{ $order->customer?->phone }}</span>
+    <div class="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-3">
+        <div class="flex items-center justify-between">
+            <div>
+                <span class="text-[10px] font-bold text-sky-600 dark:text-sky-400 block">تحویل فرش‌های تمیز به مشتری</span>
+                <h2 class="text-base font-black text-slate-900 dark:text-white mt-0.5">
+                    {{ $order->customer?->name ?? 'مشتری محترم' }} (#{{ $order->id }})
+                </h2>
+                <span class="text-xs font-mono text-slate-500" dir="ltr">{{ $order->customer?->phone }}</span>
+            </div>
+
+            {{-- دکمه عدم حضور مشتری / مراجعه مجدد --}}
+            <button
+                wire:click="$set('showRevisitModal', true)"
+                type="button"
+                class="py-2 px-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 font-bold text-xs border border-rose-200 dark:border-rose-900 flex items-center gap-1.5 active:scale-95 transition"
+            >
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                <span>مراجعه مجدد</span>
+            </button>
         </div>
 
-        {{-- دکمه عدم حضور مشتری / مراجعه مجدد --}}
-        <button
-            wire:click="$set('showRevisitModal', true)"
-            type="button"
-            class="py-2 px-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 font-bold text-xs border border-rose-200 dark:border-rose-900 flex items-center gap-1.5 active:scale-95 transition"
-        >
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-            <span>مراجعه مجدد</span>
-        </button>
+        {{-- نشان‌های مشتری مجاز برای راننده --}}
+        @if($order->customer && $order->customer->driverVisibleBadges->isNotEmpty())
+            <div class="flex items-center gap-1.5 flex-wrap pt-2 border-t border-slate-100 dark:border-slate-800">
+                @foreach($order->customer->driverVisibleBadges as $badge)
+                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black border bg-sky-50 dark:bg-sky-950/50 text-sky-800 dark:text-sky-300 border-sky-200 dark:border-sky-800">
+                        {{ $badge->name }}
+                    </span>
+                @endforeach
+            </div>
+        @endif
+
+        {{-- تذکرات و هشدارهای مهم تسویه --}}
+        @if($order->customer && $order->customer->driverVisibleComments->isNotEmpty())
+            <div class="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs space-y-1">
+                <span class="font-bold block text-[11px]">⚠️ تذکر مهم دفتر در زمان تحویل:</span>
+                @foreach($order->customer->driverVisibleComments as $c)
+                    <p class="text-[11px] leading-relaxed">{{ $c->body }}</p>
+                @endforeach
+            </div>
+        @endif
     </div>
 
     {{-- ۱. چک‌لیست تطبیق اقلام در زمان تحویل --}}

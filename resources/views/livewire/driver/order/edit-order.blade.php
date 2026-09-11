@@ -1,18 +1,41 @@
 <div class="space-y-6 pb-12" dir="rtl">
 
     {{-- هدر مشخصات مشتری و فاکتور --}}
-    <div class="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center justify-between">
-        <div>
-            <span class="text-[10px] font-bold text-amber-600 dark:text-amber-400 block">کارشناسی و تحویل سفارش</span>
-            <h2 class="text-base font-black text-slate-900 dark:text-white mt-0.5">
-                {{ $order->customer?->name ?? 'مشتری ناشناس' }} (#{{ $order->id }})
-            </h2>
-            <span class="text-xs font-mono text-slate-500" dir="ltr">{{ $order->customer?->phone }}</span>
+    <div class="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-3">
+        <div class="flex items-center justify-between">
+            <div>
+                <span class="text-[10px] font-bold text-amber-600 dark:text-amber-400 block">کارشناسی و تحویل سفارش</span>
+                <h2 class="text-base font-black text-slate-900 dark:text-white mt-0.5">
+                    {{ $order->customer?->name ?? 'مشتری ناشناس' }} (#{{ $order->id }})
+                </h2>
+                <span class="text-xs font-mono text-slate-500" dir="ltr">{{ $order->customer?->phone }}</span>
+            </div>
+
+            <a href="tel:+98{{ (int) $order->customer?->phone }}" class="p-3 bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400 rounded-2xl">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"/></svg>
+            </a>
         </div>
 
-        <a href="tel:+98{{ (int) $order->customer?->phone }}" class="p-3 bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400 rounded-2xl">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"/></svg>
-        </a>
+        {{-- نشان‌های مشتری مجاز برای راننده --}}
+        @if($order->customer && $order->customer->driverVisibleBadges->isNotEmpty())
+            <div class="flex items-center gap-1.5 flex-wrap pt-2 border-t border-slate-100 dark:border-slate-800">
+                @foreach($order->customer->driverVisibleBadges as $badge)
+                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black border bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800">
+                        {{ $badge->name }}
+                    </span>
+                @endforeach
+            </div>
+        @endif
+
+        {{-- یادداشت هشدار راننده --}}
+        @if($order->customer && $order->customer->driverVisibleComments->isNotEmpty())
+            <div class="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs space-y-1">
+                <span class="font-bold block text-[11px]">⚠️ تذکر دفتر:</span>
+                @foreach($order->customer->driverVisibleComments as $c)
+                    <p class="text-[11px] leading-relaxed">{{ $c->body }}</p>
+                @endforeach
+            </div>
+        @endif
     </div>
 
     {{-- لیست اقلام کارشناسی --}}

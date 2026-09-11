@@ -57,7 +57,14 @@ class DeliverOrder extends Component
 
     public function mount(Order $order): void
     {
-        $this->order = $order->load(['customer', 'address', 'items.property', 'items.color', 'invoice']);
+        $this->order = $order->loadMissing([
+            'customer.driverVisibleBadges',
+            'customer.driverVisibleComments',
+            'address',
+            'items.property',
+            'items.color',
+            'invoice'
+        ]);
 
         // اگر فاکتور هنوز صادر نشده، آن را صادر می‌کنیم
         if (! $this->order->invoice) {

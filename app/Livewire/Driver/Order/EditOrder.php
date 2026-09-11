@@ -63,7 +63,13 @@ class EditOrder extends Component
 
     public function mount(Order $order): void
     {
-        $this->order = $order->load(['customer', 'address', 'items.property', 'items.media']);
+        $this->order = $order->loadMissing([
+            'customer.driverVisibleBadges',
+            'customer.driverVisibleComments',
+            'address',
+            'items.property',
+            'items.media'
+        ]);
 
         $this->availableProperties = Property::with('serviceItem.service')->get();
         $this->availableColors = CarpetColor::all();
