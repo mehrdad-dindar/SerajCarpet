@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Livewire\Voip;
 
 use App\Models\Customer;
@@ -21,20 +23,18 @@ class ScreenPopModal extends Component
         $this->checkActiveCalls();
     }
 
-    /**
-     * بررسی دوره‌ای وضعیت تماس از کش سرور (همگام با تمام تب‌ها)
-     */
     public function checkActiveCalls(): void
     {
         $callData = Cache::get('latest_voip_incoming_call');
 
-        if ($callData && !in_array($callData['call_log_id'] ?? null, $this->dismissedCalls)) {
+        if ($callData && ! in_array($callData['call_log_id'] ?? null, $this->dismissedCalls, true)) {
             $isNewCall = ($this->activeCall['call_log_id'] ?? null) !== ($callData['call_log_id'] ?? null);
             $statusChanged = ($this->callStatus !== ($callData['status'] ?? 'ringing'));
 
-            if (!$this->isOpen || $isNewCall || $statusChanged) {
+            if (! $this->isOpen || $isNewCall || $statusChanged) {
                 $this->activeCall = $callData;
-                $this->customerUrl = $callData['customer_url'] ?? '';
+                $this->customerUrl = $this->resolveCustomerUrl($callData);
+                $this->activeCall['customer_url'] = $this->customerUrl;
                 $this->callStatus = $callData['status'] ?? 'ringing';
                 $this->startTime = $callData['start_time'] ?? null;
                 $this->isOpen = true;
@@ -49,9 +49,6 @@ class ScreenPopModal extends Component
         }
     }
 
-    /**
-     * ثبت وضعیت پاسخگویی در کش سرور تا سایر تب‌ها هم متوجه شوند
-     */
     public function answerCallOnServer(int $startTime): void
     {
         $this->callStatus = 'connected';
@@ -70,9 +67,12 @@ class ScreenPopModal extends Component
     public function onIncomingCall(array $event): void
     {
         $this->activeCall = $event;
-        $this->customerUrl = $event['customer_url'] ?? '';
+        $this->customerUrl = $this->resolveCustomerUrl($event);
+        $this->activeCall['customer_url'] = $this->customerUrl;
+
         $this->callStatus = 'ringing';
         $this->isOpen = true;
+
         $this->dispatch('call-state-synced', [
             'activeCall'  => $this->activeCall,
             'customerUrl' => $this->customerUrl,
@@ -95,6 +95,22 @@ class ScreenPopModal extends Component
         $this->callStatus = 'ringing';
         $this->startTime = null;
         $this->dispatch('stop-ringtone');
+    }
+
+    private function resolveCustomerUrl(array $data): string
+    {
+        if (! empty($data['customer_url'])) {
+            return (string) $data['customer_url'];
+        }
+
+        $customerId = $data['customer']['id'] ?? null;
+        $callerId = $data['caller_id'] ?? '';
+
+        if ($customerId) {
+            return route('filament.admin.resources.customers.edit', ['record' => $customerId]);
+        }
+
+        return route('filament.admin.resources.orders.create', ['phone' => $callerId]);
     }
 
     public function render()

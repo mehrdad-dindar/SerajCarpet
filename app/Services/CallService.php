@@ -40,7 +40,8 @@ class CallService
                 throw new Exception('شماره تماس نامعتبر است.');
             }
 
-            $customer = Customer::where('phone', $callerId)
+            $customer = Customer::with(['badges', 'adminComments'])
+                ->where('phone', $callerId)
                 ->orWhere('phone2', $callerId)
                 ->first();
 
@@ -73,6 +74,20 @@ class CallService
                 ? route('filament.admin.resources.customers.edit', $customer->id)
                 : route('filament.admin.resources.orders.create', ['phone' => $callerId]);
 
+            // استخراج نشان‌ها و آخرین هشدار مدیریتی جهت ارسال آنی به پاپ‌آپ
+            $customerBadges = [];
+            $latestWarning = null;
+
+            if ($customer) {
+                $customerBadges = $customer->badges->map(fn ($b) => [
+                    'name'  => $b->name,
+                    'color' => $b->color,
+                    'icon'  => $b->icon,
+                ])->toArray();
+
+                $latestWarning = $customer->adminComments->first()?->body;
+            }
+
             $payload = [
                 'call_log_id'  => $callLog->id,
                 'caller_id'    => $callerId,
@@ -81,18 +96,21 @@ class CallService
                 'uniqueid'     => $callLog->uniqueid,
                 'timestamp'    => now()->timestamp,
                 'customer'     => $customer ? [
-                    'id'       => $customer->id,
-                    'name'     => $customer->name ?? 'بدون نام',
-                    'phone'    => $customer->phone,
+                    'id'             => $customer->id,
+                    'name'           => $customer->name ?? 'بدون نام',
+                    'phone'          => $customer->phone,
+                    'badges'         => $customerBadges,
+                    'latest_warning' => $latestWarning,
                 ] : null,
             ];
 
+            // ذخیره در کش برای شناسایی خودکار در هاست اشتراکی
             Cache::put('latest_voip_incoming_call', $payload, now()->addSeconds(40));
 
             try {
                 event(new IncomingCall($callLog));
             } catch (\Throwable $e) {
-                Log::info('Pusher broadcast dispatched');
+                Log::info('Websocket broadcast skipped: ' . $e->getMessage());
             }
 
             return $callLog;

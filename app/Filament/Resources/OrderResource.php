@@ -73,6 +73,16 @@ class OrderResource extends Resource
                     ->description(fn (Model $record): ?string => $record->customer->phone)
                     ->alignCenter()
                     ->sortable(),
+                Tables\Columns\TextColumn::make('customer.badges.name')
+                    ->label('نشان‌های مشتری')
+                    ->badge()
+                    ->color(function (string $state, Order $record): string {
+                        return $record->customer?->badges->firstWhere('name', $state)?->color ?? 'primary';
+                    })
+                    ->icon(function (string $state, Order $record): ?string {
+                        return $record->customer?->badges->firstWhere('name', $state)?->icon;
+                    })
+                    ->toggleable(),
                 Tables\Columns\TextColumn::make('status')
                     ->label('وضعیت سفارش')
                     ->badge()
@@ -294,7 +304,7 @@ class OrderResource extends Resource
                                 ->visible(
                                     fn (Get $get): bool => OrderStatus::where(
                                         'id',
-                                        intval($get('status_id'))
+                                            (int)$get('status_id')
                                     )->value('has_time') == true
                                 )
                                 ->schema([
@@ -501,6 +511,58 @@ class OrderResource extends Resource
                                     ])
                                     ->createOptionAction(fn ($action) => $action->modalWidth('sm'))
                                     ->required(),
+                                Forms\Components\Placeholder::make('customer_profile_alerts')
+                                    ->hiddenLabel()
+                                    ->visible(fn (Get $get): bool => filled($get('customer_id')))
+                                    ->columnSpanFull()
+                                    ->content(function (Get $get): ?HtmlString {
+                                        $customerId = $get('customer_id');
+                                        if (! $customerId) {
+                                            return null;
+                                        }
+
+                                        $customer = Customer::with(['badges', 'adminComments'])->find($customerId);
+                                        if (! $customer || ($customer->badges->isEmpty() && $customer->adminComments->isEmpty())) {
+                                            return null;
+                                        }
+
+                                        $badgesHtml = '';
+                                        foreach ($customer->badges as $badge) {
+                                            $colorClass = match ($badge->color) {
+                                                'danger'  => 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300 border-rose-300',
+                                                'warning' => 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border-amber-300',
+                                                'success' => 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-300',
+                                                'info'    => 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300 border-sky-300',
+                                                default   => 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-300 border-slate-300',
+                                            };
+                                            $badgesHtml .= "<span class=\"inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border {$colorClass}\">{$badge->name}</span> ";
+                                        }
+
+                                        $latestComment = $customer->adminComments->first();
+                                        $warningHtml = '';
+                                        if ($latestComment) {
+                                            $driverTag = $latestComment->is_visible_to_driver ? '<span class="text-xs bg-amber-500 text-white px-1.5 py-0.5 rounded">قابل رویت راننده</span>' : '';
+                                            $warningHtml = "
+                                                <div class=\"mt-2 p-2.5 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 rounded-xl text-xs text-amber-900 dark:text-amber-200 leading-relaxed\">
+                                                    <div class=\"flex items-center justify-between mb-1\">
+                                                        <strong>⚠️ آخرین یادداشت مدیریتی:</strong>
+                                                        {$driverTag}
+                                                    </div>
+                                                    <div>{$latestComment->body}</div>
+                                                </div>
+                                            ";
+                                        }
+
+                                        return new HtmlString("
+                                            <div class=\"p-3 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-200 dark:border-slate-700\">
+                                                <div class=\"text-xs font-bold text-slate-500 mb-1.5\">وضعیت و نشان‌های مشتری:</div>
+                                                <div class=\"flex items-center gap-1.5 flex-wrap\">
+                                                    {$badgesHtml}
+                                                </div>
+                                                {$warningHtml}
+                                            </div>
+                                        ");
+                                    }),
                                 Forms\Components\Select::make('address_id')
                                     ->prefixIcon('heroicon-o-map-pin')
                                     ->label(__("Customer's Address"))
