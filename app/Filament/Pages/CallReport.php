@@ -59,9 +59,31 @@ class CallReport extends Page implements HasTable
 
                 TextColumn::make('customer.name')
                     ->label('نام مشتری')
-                    ->default('مشتری ناشناس')
-                    ->searchable()
-                    ->color(fn (CallLog $record): string => $record->customer ? 'primary' : 'gray')
+                    ->getStateUsing(function (CallLog $record): string {
+                        if ($record->customer) {
+                            return (string) ($record->customer->name ?? 'بدون نام');
+                        }
+
+                        // استعلام هوشمند در صورت ثبت مشتری بعد از تماس
+                        $phone = $record->caller_id;
+                        $customer = \App\Models\Customer::where('phone', $phone)
+                            ->orWhere('phone2', $phone)
+                            ->orWhere('phone', 'like', '%' . substr($phone, -8))
+                            ->first();
+
+                        if ($customer) {
+                            // ذخیره ارجاع جهت اصلاح دائمی رکورد
+                            $record->updateQuietly(['customer_id' => $customer->id]);
+                            return (string) ($customer->name ?? 'بدون نام');
+                        }
+
+                        return 'مشتری ناشناس / جدید';
+                    })
+                    ->searchable(query: function (Builder $query, string $search): Builder {
+                        return $query->whereHas('customer', fn ($q) => $q->where('name', 'like', "%{$search}%"))
+                            ->orWhere('caller_id', 'like', "%{$search}%");
+                    })
+                    ->color(fn (CallLog $record): string => $record->customer_id ? 'primary' : 'gray')
                     ->url(fn (CallLog $record): ?string => $record->customer_id
                         ? CustomerResource::getUrl('edit', ['record' => $record->customer_id])
                         : null),

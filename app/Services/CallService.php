@@ -19,14 +19,33 @@ class CallService
             return null;
         }
 
-        $normalized = preg_replace('/[^0-9]/', '', $phone);
+        // حذف کلیه کاراکترهای غیرعددی (فاصله، خط تیره، پرانتز)
+        $normalized = preg_replace('/[^0-9]/', '', (string) $phone);
 
+        if (blank($normalized)) {
+            return null;
+        }
+
+        // تبدیل پیش‌شماره‌های بین‌المللی ایران
         if (str_starts_with($normalized, '0098')) {
             $normalized = '0' . substr($normalized, 4);
         } elseif (str_starts_with($normalized, '98') && strlen($normalized) > 10) {
             $normalized = '0' . substr($normalized, 2);
-        } elseif (!str_starts_with($normalized, '0') && strlen($normalized) >= 10) {
+        }
+
+        // شماره‌های موبایل ۱۰ رقمی بدون صفر اول (مانند 9123456789 -> 09123456789)
+        if (strlen($normalized) === 10 && str_starts_with($normalized, '9')) {
             $normalized = '0' . $normalized;
+        }
+
+        // شماره‌های ثابت ۱۰ رقمی که صفر اول ندارند (مانند 2177490525 -> 02177490525)
+        if (strlen($normalized) === 10 && str_starts_with($normalized, '21')) {
+            $normalized = '0' . $normalized;
+        }
+
+        // شماره‌های ثابت شهری ۸ رقمی تهران (مانند 77490525 -> 02177490525)
+        if (strlen($normalized) === 8 && ! str_starts_with($normalized, '0')) {
+            $normalized = '021' . $normalized;
         }
 
         return $normalized;

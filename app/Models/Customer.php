@@ -24,8 +24,24 @@ class Customer extends Authenticatable
     {
         parent::boot();
 
-        static::saving(function ($model) {
+        static::saving(function ($model): void {
             $model->id_name = $model->generateIdName($model->phone, $model->name);
+        });
+
+        // اتصال خودکار لاگ‌های تماس ناشناس گذشته به مشتری جدید
+        static::saved(function (Customer $customer): void {
+            $phones = array_filter([$customer->phone, $customer->phone2]);
+            if (! empty($phones)) {
+                CallLog::whereNull('customer_id')
+                    ->where(function ($query) use ($phones): void {
+                        $query->whereIn('caller_id', $phones);
+                        foreach ($phones as $phone) {
+                            $shortNumber = ltrim($phone, '0');
+                            $query->orWhere('caller_id', 'like', "%{$shortNumber}%");
+                        }
+                    })
+                    ->update(['customer_id' => $customer->id]);
+            }
         });
     }
 
