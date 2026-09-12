@@ -18,6 +18,7 @@ enum OrderStatus: string implements HasLabel, HasColor, HasIcon
     case READY_FOR_DELIVERY         = 'ready_for_delivery';
     case IN_DISTRIBUTION_LIST       = 'in_distribution_list';
     case DELIVERED_AND_PAID         = 'delivered_and_paid';
+    case PARTIALLY_DELIVERED        = 'partially_delivered';
 
     public function getLabel(): string
     {
@@ -32,6 +33,7 @@ enum OrderStatus: string implements HasLabel, HasColor, HasIcon
             self::READY_FOR_DELIVERY         => 'کنترل کیفیت و آماده تحویل',
             self::IN_DISTRIBUTION_LIST       => 'در لیست پخش و توزیع',
             self::DELIVERED_AND_PAID         => 'تحویل مشتری و تسویه کامل',
+            self::PARTIALLY_DELIVERED       => 'تحویل ناقص (دارای کسری)',
         };
     }
 
@@ -48,6 +50,7 @@ enum OrderStatus: string implements HasLabel, HasColor, HasIcon
             self::READY_FOR_DELIVERY         => 'teal',
             self::IN_DISTRIBUTION_LIST       => 'sky',
             self::DELIVERED_AND_PAID         => 'emerald',
+            self::PARTIALLY_DELIVERED       => 'warning',
         };
     }
 
@@ -64,6 +67,7 @@ enum OrderStatus: string implements HasLabel, HasColor, HasIcon
             self::READY_FOR_DELIVERY         => 'heroicon-m-check-badge',
             self::IN_DISTRIBUTION_LIST       => 'heroicon-m-map-pin',
             self::DELIVERED_AND_PAID         => 'heroicon-m-banknotes',
+            self::PARTIALLY_DELIVERED       => 'heroicon-m-exclamation-triangle',
         };
     }
 }

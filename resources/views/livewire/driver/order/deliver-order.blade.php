@@ -99,6 +99,61 @@
         </div>
     </div>
 
+    {{-- ۱. چک‌لیست اقلام تحویلی با تفکیک تحویل یا کسری کارخانه --}}
+    <div class="space-y-2.5">
+        @foreach($order->items as $item)
+            @php
+                $decision = $itemDeliveryDecisions[$item->id] ?? 'delivered';
+                $isDelivered = $decision === 'delivered';
+                $opts = is_array($item->options) ? $item->options : [];
+                $tagCode = $opts['tag_code'] ?? "{$order->id}-{$loop->iteration}";
+            @endphp
+
+            <div class="p-3.5 rounded-2xl border transition {{ $isDelivered ? 'bg-emerald-50/70 border-emerald-500 dark:bg-emerald-950/40' : 'bg-rose-50/80 border-rose-400 dark:bg-rose-950/40' }}">
+                <div class="flex items-center justify-between mb-2">
+                    <div>
+                        <strong class="text-xs font-bold text-slate-800 dark:text-slate-100 block">
+                            {{ $item->property?->fullTitle ?? 'فرش' }}
+                        </strong>
+                        <div class="flex items-center gap-2 text-[10px] text-slate-500 font-mono">
+                            <span>تگ: {{ $tagCode }}</span>
+                            <span>•</span>
+                            <span>{{ $item->dimensions }} متری</span>
+                        </div>
+                    </div>
+                    <span class="text-xs font-mono font-bold {{ $isDelivered ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500' }}">
+                            {{ number_format((int) $item->sub_total) }} ت
+                        </span>
+                </div>
+
+                {{-- سوئیچ تعیین وضعیت این تخته: تحویل به مشتری یا کسری کارخانه --}}
+                <div class="grid grid-cols-2 gap-1.5 p-1 bg-white/80 dark:bg-slate-900/80 rounded-xl border border-slate-200 dark:border-slate-700 text-center">
+                    <button
+                        type="button"
+                        wire:click="setItemDecision({{ $item->id }}, 'delivered')"
+                        class="py-1.5 rounded-lg text-[11px] font-black transition {{ $isDelivered ? 'bg-emerald-500 text-white shadow-sm' : 'text-slate-500 hover:bg-slate-100' }}"
+                    >
+                        ✓ تحویل به مشتری
+                    </button>
+                    <button
+                        type="button"
+                        wire:click="setItemDecision({{ $item->id }}, 'delayed')"
+                        class="py-1.5 rounded-lg text-[11px] font-black transition {{ ! $isDelivered ? 'bg-rose-500 text-white shadow-sm' : 'text-slate-500 hover:bg-slate-100' }}"
+                    >
+                        ⚠️ مانده در کارخانه (کسری)
+                    </button>
+                </div>
+            </div>
+        @endforeach
+    </div>
+
+    {{-- پد امضای دیجیتال تحویل مشتری --}}
+    <x-signature-pad
+        wire-model="customerSignatureBase64"
+        title="امضای مشتری در زمان تحویل گرفتن فرش شسته شده"
+        disclaimer="اینجانب اقلام فوق را به صورت کامل و سالم تحویل گرفته و صحت تسویه حساب را تایید می‌نمایم."
+    />
+
     {{-- ۲. بخش تسویه حساب و روش‌های پرداخت --}}
     <div class="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-4">
         <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">

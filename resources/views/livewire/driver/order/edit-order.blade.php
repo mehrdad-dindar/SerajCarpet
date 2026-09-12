@@ -41,14 +41,54 @@
     {{-- لیست اقلام کارشناسی --}}
     <div class="space-y-5">
         @foreach($inspectionItems as $index => $item)
+            @php
+                // استخراج عکس پس‌زمینه پیش‌فرض (عکس موقت جدید یا اولین عکس ذخیره شده قبلی)
+                $initialBg = ! empty($item['temp_photos'])
+                    ? $item['temp_photos'][0]->temporaryUrl()
+                    : (! empty($item['existing_photos']) ? $item['existing_photos'][0] : null);
+            @endphp
+
             <div
                 x-data="{
                     activeDefectLabel: 'پارگی یا سوراخ',
+                    canvasBackground: '{{ $initialBg }}',
+                    isCompressing: false,
+
                     onCanvasClick(e) {
                         const rect = e.currentTarget.getBoundingClientRect();
                         const x = ((e.clientX - rect.left) / rect.width) * 100;
                         const y = ((e.clientY - rect.top) / rect.height) * 100;
                         @this.call('addDefectPin', {{ $index }}, x, y, this.activeDefectLabel);
+                    },
+
+                    async handlePhotoCapture(event) {
+                        const files = event.target.files;
+                        if (!files || files.length === 0) return;
+
+                        this.isCompressing = true;
+                        const compressedFiles = [];
+
+                        for (let i = 0; i < files.length; i++) {
+                            try {
+                                const compressed = await window.compressImage(files[i], 1280, 1280, 0.72);
+                                compressedFiles.push(compressed);
+                            } catch (e) {
+                                compressedFiles.push(files[i]);
+                            }
+                        }
+
+                        // تنظیم بلادرنگ اولین تصویر به عنوان پس‌زمینه بوم قبل از اتمام آپلود شبکه
+                        if (compressedFiles.length > 0) {
+                            this.canvasBackground = URL.createObjectURL(compressedFiles[0]);
+                        }
+
+                        // آپلود فایل‌های بهینه‌شده به Livewire
+                        @this.uploadMultiple('inspectionItems.{{ $index }}.temp_photos', compressedFiles, () => {
+                            this.isCompressing = false;
+                        }, () => {
+                            this.isCompressing = false;
+                            alert('خطا در بارگذاری تصویر');
+                        });
                     }
                 }"
                 class="bg-white dark:bg-slate-900 p-5 rounded-3xl border-2 border-slate-200/80 dark:border-slate-800 shadow-sm space-y-4 relative"
@@ -97,7 +137,7 @@
                     </div>
                 </div>
 
-                {{-- ۲. دکمه‌های متراژ سریع (Quick Calculator) --}}
+                {{-- ۲. دکمه‌های متراژ سریع --}}
                 <div>
                     <div class="flex items-center justify-between mb-2">
                         <label class="text-[11px] font-bold text-slate-500">اندازه / متراژ تخته فرش:</label>
@@ -155,7 +195,7 @@
                     </div>
                 </div>
 
-                {{-- ۴. نقشه شماتیک فرش و پین‌گذاری نقطه عیب --}}
+                {{-- ۴. بوم علامت‌گذاری با اتصال به عکس واقعی فرش --}}
                 <div>
                     <div class="flex items-center justify-between mb-1.5">
                         <label class="text-[11px] font-bold text-slate-500">علامت‌گذاری محل دقیق عیب روی فرش:</label>
@@ -166,7 +206,7 @@
                         @endif
                     </div>
 
-                    {{-- سلکتور نوع عیب برای پین جاری --}}
+                    {{-- انتخاب نوع عیب برای پین بعدی --}}
                     <div class="flex items-center gap-1.5 mb-2 overflow-x-auto pb-1 text-[10px]">
                         @foreach($defectDefinitions as $dKey => $dTitle)
                             <button
@@ -180,27 +220,50 @@
                         @endforeach
                     </div>
 
-                    {{-- بوم گرافیکی مستطیل فرش با قابلیت لمس --}}
+                    {{-- بوم خودتطبیق‌شونده با ابعاد طبیعی تصویر --}}
                     <div
                         x-on:click="onCanvasClick($event)"
-                        class="relative w-full h-36 bg-gradient-to-b from-amber-100 to-amber-50 dark:from-slate-800 dark:to-slate-850 rounded-2xl border-2 border-dashed border-amber-300 dark:border-slate-700 cursor-crosshair overflow-hidden shadow-inner flex items-center justify-center"
+                        class="relative w-full rounded-2xl border-2 border-dashed border-amber-300 dark:border-slate-700 cursor-crosshair overflow-hidden shadow-inner flex items-center justify-center transition-all duration-300 select-none"
+                        x-bind:class="canvasBackground ? 'h-auto bg-slate-950' : 'h-40 bg-gradient-to-b from-amber-100 to-amber-50 dark:from-slate-800 dark:to-slate-850'"
                     >
-                        {{-- نقشه نمادین تار و پود و ریشه‌ها --}}
-                        <div class="absolute inset-x-0 top-0 h-2 bg-white/70 dark:bg-slate-700 border-b border-amber-200 dark:border-slate-600"></div>
-                        <div class="absolute inset-x-0 bottom-0 h-2 bg-white/70 dark:bg-slate-700 border-t border-amber-200 dark:border-slate-600"></div>
-                        <span class="text-[11px] font-bold text-amber-700/40 dark:text-slate-500 select-none pointer-events-none">
-                            لمس روی فرش برای ثبت محل عیب
+                        {{-- به محض انتخاب یا ثبت عکس، تصویر با عرض ۱۰۰٪ و ارتفاع طبیعی لود می‌شود و بوم را به اندازه خود درمی‌آورد --}}
+                        <template x-if="canvasBackground">
+                            <img
+                                x-bind:src="canvasBackground"
+                                alt="فرش کارشناسی"
+                                class="w-full h-auto max-h-[70vh] object-contain block select-none pointer-events-none"
+                                draggable="false"
+                            />
+                        </template>
+
+                        {{-- لایه تاریک‌کننده بسیار ملایم روی عکس جهت خوانایی بهتر پین‌ها --}}
+                        <div x-show="canvasBackground" class="absolute inset-0 bg-black/15 pointer-events-none"></div>
+
+                        {{-- طرح شماتیک فقط در صورت نبود هیچ عکسی نمایش داده می‌شود --}}
+                        <template x-if="!canvasBackground">
+                            <div class="contents">
+                                <div class="absolute inset-x-0 top-0 h-2 bg-white/70 dark:bg-slate-700 border-b border-amber-200 dark:border-slate-600"></div>
+                                <div class="absolute inset-x-0 bottom-0 h-2 bg-white/70 dark:bg-slate-700 border-t border-amber-200 dark:border-slate-600"></div>
+                                <span class="text-[11px] font-bold text-amber-700/50 dark:text-slate-500 select-none pointer-events-none">
+                                    📷 عکس بگیرید تا روی تصویر واقعی علامت بزنید
+                                </span>
+                            </div>
+                        </template>
+
+                        {{-- راهنمای لمس روی عکس --}}
+                        <span x-show="canvasBackground" class="absolute top-2 right-2 text-[10px] font-bold bg-black/70 text-white px-2.5 py-1 rounded-xl select-none pointer-events-none shadow">
+                            لمس روی عکس برای ثبت نقطه عیب
                         </span>
 
                         {{-- پین‌های نشانه‌گذاری شده روی فرش --}}
                         @foreach($item['defect_pins'] as $pin)
                             <div
                                 style="left: {{ $pin['x'] }}%; top: {{ $pin['y'] }}%;"
-                                class="absolute transform -translate-x-1/2 -translate-y-1/2 pointer-events-none flex flex-col items-center"
+                                class="absolute transform -translate-x-1/2 -translate-y-1/2 pointer-events-none flex flex-col items-center z-10"
                             >
-                                <span class="w-3.5 h-3.5 rounded-full bg-rose-600 border-2 border-white shadow-md animate-ping absolute"></span>
-                                <span class="w-3.5 h-3.5 rounded-full bg-rose-600 border-2 border-white shadow-md relative"></span>
-                                <span class="text-[9px] bg-black/80 text-white px-1.5 py-0.5 rounded-md font-bold whitespace-nowrap mt-0.5">
+                                <span class="w-4 h-4 rounded-full bg-rose-600 border-2 border-white shadow-md animate-ping absolute"></span>
+                                <span class="w-4 h-4 rounded-full bg-rose-600 border-2 border-white shadow-md relative"></span>
+                                <span class="text-[9px] bg-black/90 text-white px-1.5 py-0.5 rounded-md font-bold whitespace-nowrap mt-0.5 shadow">
                                     {{ $pin['label'] }}
                                 </span>
                             </div>
@@ -208,36 +271,8 @@
                     </div>
                 </div>
 
-                {{-- ۵. عکاسی با فشرده‌سازی خودکار کمتر از ۲۵۰ کیلوبایت --}}
-                <div
-                    x-data="{
-                        isCompressing: false,
-                        async handlePhotoCapture(event) {
-                            const files = event.target.files;
-                            if (!files || files.length === 0) return;
-
-                            this.isCompressing = true;
-                            const compressedFiles = [];
-
-                            for (let i = 0; i < files.length; i++) {
-                                try {
-                                    const compressed = await window.compressImage(files[i], 1280, 1280, 0.72);
-                                    compressedFiles.push(compressed);
-                                } catch (e) {
-                                    compressedFiles.push(files[i]);
-                                }
-                            }
-
-                            // آپلود فایل‌های بهینه‌شده به متغیر لایووایر
-                            @this.uploadMultiple('inspectionItems.{{ $index }}.temp_photos', compressedFiles, () => {
-                                this.isCompressing = false;
-                            }, () => {
-                                this.isCompressing = false;
-                                alert('خطا در بارگذاری تصویر');
-                            });
-                        }
-                    }"
-                >
+                {{-- ۵. عکاسی با فشرده‌سازی خودکار و سوئیچ بوم با بندانگشتی‌ها --}}
+                <div>
                     <label class="text-[11px] font-bold text-slate-500 block mb-1.5">تصاویر عیوب اولیه یا کل فرش:</label>
                     <div class="flex items-center gap-3">
                         <label class="flex-1 py-3 px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer active:scale-95 transition">
@@ -255,14 +290,24 @@
                         </label>
                     </div>
 
-                    {{-- پیش‌نمایش عکس‌ها --}}
+                    {{-- گالری بندانگشتی‌ها با قابلیت لمس برای تغییر پس‌زمینه بوم --}}
                     @if(! empty($item['temp_photos']) || ! empty($item['existing_photos']))
                         <div class="flex items-center gap-2 mt-2.5 overflow-x-auto pb-1">
                             @foreach($item['existing_photos'] as $photoUrl)
-                                <img src="{{ $photoUrl }}" class="w-14 h-14 object-cover rounded-xl border border-slate-200 dark:border-slate-700 shrink-0" />
+                                <img
+                                    src="{{ $photoUrl }}"
+                                    x-on:click.stop="canvasBackground = '{{ $photoUrl }}'"
+                                    class="w-14 h-14 object-cover rounded-xl border border-slate-200 dark:border-slate-700 shrink-0 cursor-pointer shadow-sm hover:ring-2 hover:ring-amber-500 transition"
+                                    title="لمس برای تنظیم به عنوان بوم نشانه‌گذاری"
+                                />
                             @endforeach
                             @foreach($item['temp_photos'] as $tempPhoto)
-                                <img src="{{ $tempPhoto->temporaryUrl() }}" class="w-14 h-14 object-cover rounded-xl border-2 border-emerald-500 shrink-0 shadow-sm" />
+                                <img
+                                    src="{{ $tempPhoto->temporaryUrl() }}"
+                                    x-on:click.stop="canvasBackground = '{{ $tempPhoto->temporaryUrl() }}'"
+                                    class="w-14 h-14 object-cover rounded-xl border-2 border-emerald-500 shrink-0 cursor-pointer shadow-sm hover:ring-2 hover:ring-amber-500 transition"
+                                    title="لمس برای تنظیم به عنوان بوم نشانه‌گذاری"
+                                />
                             @endforeach
                         </div>
                     @endif
@@ -404,6 +449,13 @@
                 {{ number_format($this->calculatedTotal) }} تومان
             </span>
         </div>
+
+        {{-- پد امضای دیجیتال لمسی مشتری در زمان دریافت فرش --}}
+        <x-signature-pad
+            wire-model="customerSignatureBase64"
+            title="امضای مشتری در زمان تحویل دادن فرش به راننده"
+            disclaimer="اینجانب صحت عیوب ثبت‌شده، متراژ و تعداد اقلام تحویل داده شده به قالیشویی سراج را تایید می‌نمایم."
+        />
 
         <button
             x-on:click="submitWithOfflineCheck()"
