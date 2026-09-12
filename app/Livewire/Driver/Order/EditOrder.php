@@ -49,6 +49,7 @@ class EditOrder extends Component
     public Collection $availableProperties;
     public Collection $availableColors;
     public Collection $availableOptions;
+    public ?string $customerSignatureBase64 = null;
 
     // چک‌لیست عیوب رایج فرش
     public array $defectDefinitions = [
@@ -307,6 +308,17 @@ class EditOrder extends Component
                             ->toMediaCollection('carpet_images');
                     }
                 }
+            }
+
+            if ($this->customerSignatureBase64) {
+                $this->order->addMediaFromBase64($this->customerSignatureBase64)
+                    ->usingFileName("signature_intake_{$this->order->id}.png")
+                    ->withCustomProperties([
+                        'ip'         => request()->ip(),
+                        'signed_at'  => now()->toIso8601String(),
+                        'disclaimer' => 'اینجانب صحت عیوب ثبت‌شده و تعداد اقلام را تایید می‌نمایم.',
+                    ])
+                    ->toMediaCollection('customer_signature');
             }
 
             // حذف اقلامی که احیاناً توسط راننده حذف شده‌اند

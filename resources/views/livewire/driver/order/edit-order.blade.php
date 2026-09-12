@@ -450,6 +450,13 @@
             </span>
         </div>
 
+        {{-- پد امضای دیجیتال لمسی مشتری در زمان دریافت فرش --}}
+        <x-signature-pad
+            wire-model="customerSignatureBase64"
+            title="امضای مشتری در زمان تحویل دادن فرش به راننده"
+            disclaimer="اینجانب صحت عیوب ثبت‌شده، متراژ و تعداد اقلام تحویل داده شده به قالیشویی سراج را تایید می‌نمایم."
+        />
+
         <button
             x-on:click="submitWithOfflineCheck()"
             type="button"
