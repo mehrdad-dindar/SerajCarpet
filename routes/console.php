@@ -8,3 +8,4 @@ app(ShiftSchedulerService::class)->registerSchedules(Schedule::getFacadeRoot());
 
 // پاکسازی جاب‌های شکست خورده قدیمی
 Schedule::command('queue:prune-failed --hours=48')->daily();
+Schedule::command('driver:prune-locations --hours=48')->daily();
