@@ -7,9 +7,11 @@ namespace App\Livewire\Driver\Order;
 use App\Enums\OrderStatus as OrderStatusEnum;
 use App\Models\Address;
 use App\Models\Comment;
+use App\Models\Customer;
 use App\Models\Order;
 use App\Models\OrderStatus;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Application;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Routing\Redirector;
@@ -25,8 +27,7 @@ class Card extends Component
     public ?int $stopNumber = null;
     public $mapUrl;
     public string $reason = '';
-    public $comment;
-    public bool $showForm = false;
+    public string $newCommentText = '';
 
     protected $rules = [
         'reason' => 'required|string|min:4|max:1200',
@@ -43,16 +44,66 @@ class Card extends Component
             'customer.driverVisibleBadges',
             'customer.driverVisibleComments.commenter',
             'address',
-            'comments',
+            'comments.commenter',
         ]);
         $this->stopNumber = $stopNumber;
         $this->getMapUrl();
-        $this->comment = $this->getLastAdminComment();
     }
 
     /**
-     * تغییر وضعیت سریع: تحویل گرفته شد توسط راننده
+     * آخرین نظر ثبت‌شده توسط مشتری
      */
+    public function getLatestCustomerCommentProperty(): ?Comment
+    {
+        return $this->order->comments
+            ->where('commenter_type', Customer::class)
+            ->sortByDesc('id')
+            ->first();
+    }
+
+    /**
+     * آخرین یادداشت اداری / سیستمی / راننده روی سفارش
+     */
+    public function getLatestOrderCommentProperty(): ?Comment
+    {
+        return $this->order->comments
+            ->where('commenter_type', '!=', Customer::class)
+            ->sortByDesc('id')
+            ->first();
+    }
+
+    /**
+     * کل کامنت‌های سفارش جهت نمایش در مودال تاریخچه
+     */
+    public function getAllCommentsProperty(): Collection
+    {
+        return $this->order->comments->sortByDesc('id');
+    }
+
+    /**
+     * ثبت یادداشت / توضیح جدید توسط راننده
+     */
+    public function addDriverComment(): void
+    {
+        $this->validate([
+            'newCommentText' => 'required|string|min:2|max:1200',
+        ], [
+            'newCommentText.required' => 'متن نظر نمی‌تواند خالی باشد.',
+            'newCommentText.min'      => 'متن نظر باید حداقل ۲ کاراکتر باشد.',
+        ]);
+
+        $this->order->comments()->create([
+            'body'           => $this->newCommentText,
+            'commenter_type' => get_class(auth('driver')->user()),
+            'commenter_id'   => auth('driver')->id(),
+        ]);
+
+        $this->newCommentText = '';
+        $this->order->load('comments.commenter');
+
+        $this->alert('success', 'یادداشت شما با موفقیت ثبت شد.');
+    }
+
     public function carpetsReceived(): void
     {
         DB::transaction(function () {
@@ -74,9 +125,6 @@ class Card extends Component
         $this->alert('success', "سفارش #{$this->order->id} با موفقیت تحویل گرفته شد.");
     }
 
-    /**
-     * تغییر وضعیت سریع: تحویل مشتری و تسویه شد
-     */
     public function deliveredAndPaid(): void
     {
         DB::transaction(function () {
@@ -101,24 +149,24 @@ class Card extends Component
         $this->alert('success', "سفارش #{$this->order->id} با موفقیت تحویل و تسویه شد.");
     }
 
-    /**
-     * تغییر وضعیت: مراجعه مجدد / لغو با ثبت توضیحات
-     */
     public function cancel(): void
     {
         $this->validate();
 
         DB::transaction(function () {
-            $revisitStatusId = OrderStatus::where('name', OrderStatusEnum::REVISITING_DRIVER->value)->value('id')
+            $revisitingStatusId = OrderStatus::where('name', OrderStatusEnum::REVISITING_DRIVER->value)->value('id')
                 ?? OrderStatus::first()->id;
 
             $this->order->setUpdateDirection(false);
             $this->order->update([
-                'status_id'         => $revisitStatusId,
+                'status_id'         => $revisitingStatusId,
                 'time_apply_status' => Carbon::now()->addDay(),
             ]);
 
-            $this->submitReason();
+            $comment = new Comment();
+            $comment->body = $this->reason;
+            $comment->commenter()->associate(auth('driver')->user());
+            $this->order->comments()->save($comment);
 
             activity('order')
                 ->causedBy(auth('driver')->user())
@@ -129,17 +177,9 @@ class Card extends Component
 
         $this->dispatch('closeModal', "cancel-{$this->order->id}");
         $this->dispatch('refreshOrderList');
+        $this->reason = '';
 
         $this->alert('info', "سفارش #{$this->order->id} در وضعیت مراجعه مجدد قرار گرفت.");
-    }
-
-    private function submitReason(): void
-    {
-        $comment = new Comment();
-        $comment->body = $this->reason;
-        $comment->commenter()->associate(auth('driver')->user());
-        $this->order->comments()->save($comment);
-        $this->reason = '';
     }
 
     public function customerCall(string $phone): Application|Redirector|RedirectResponse
@@ -177,14 +217,6 @@ class Card extends Component
         $xtile = floor((($lon + 180) / 360) * pow(2, $zoom));
         $ytile = floor((1 - log(tan(deg2rad($lat)) + 1 / cos(deg2rad($lat))) / pi()) / 2 * pow(2, $zoom));
         return "{$zoom}/{$xtile}/{$ytile}";
-    }
-
-    private function getLastAdminComment(): ?Comment
-    {
-        if ($this->order->comments()->exists()) {
-            return $this->order->comments()->latest()->first();
-        }
-        return null;
     }
 
     public function render()

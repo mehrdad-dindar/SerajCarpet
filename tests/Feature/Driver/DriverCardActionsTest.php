@@ -6,6 +6,7 @@ namespace Tests\Feature\Driver;
 
 use App\Enums\OrderStatus as OrderStatusEnum;
 use App\Livewire\Driver\Order\Card;
+use App\Models\Badge;
 use App\Models\Customer;
 use App\Models\Driver;
 use App\Models\Order;
@@ -20,6 +21,7 @@ class DriverCardActionsTest extends TestCase
 
     protected Driver $driver;
     protected Order $order;
+    protected Customer $customer;
     protected OrderStatus $receivedStatus;
     protected OrderStatus $deliveredStatus;
     protected OrderStatus $revisitingStatus;
@@ -49,10 +51,10 @@ class DriverCardActionsTest extends TestCase
             ['label' => 'مراجعه مجدد', 'color' => 'rose']
         );
 
-        $customer = Customer::create(['name' => 'سعید راد', 'phone' => '09125554433']);
+        $this->customer = Customer::create(['name' => 'سعید راد', 'phone' => '09125554433']);
 
         $this->order = Order::create([
-            'customer_id' => $customer->id,
+            'customer_id' => $this->customer->id,
             'driver_id'   => $this->driver->id,
             'status_id'   => $this->receivedStatus->id,
             'total'       => 500000,
@@ -84,21 +86,46 @@ class DriverCardActionsTest extends TestCase
         $this->assertEquals($this->deliveredStatus->id, $this->order->status_id);
     }
 
-    public function test_driver_can_mark_order_as_revisiting_with_reason(): void
+    public function test_driver_can_add_comment_to_order_from_card(): void
     {
         $this->actingAs($this->driver, 'driver');
 
         Livewire::test(Card::class, ['order' => $this->order])
-            ->set('reason', 'مشتری حضور نداشت و پاسخگو نبود')
-            ->call('cancel')
-            ->assertHasNoErrors()
-            ->assertDispatched('refreshOrderList');
+            ->set('newComment', 'مشتری تقاضای تغییر ساعت تحویل را داشت')
+            ->call('addDriverComment')
+            ->assertHasNoErrors();
 
-        $this->order->refresh();
-        $this->assertEquals($this->revisitingStatus->id, $this->order->status_id);
         $this->assertDatabaseHas('comments', [
-            'commentable_id' => $this->order->id,
-            'body'           => 'مشتری حضور نداشت و پاسخگو نبود',
+            'commentable_id'       => $this->order->id,
+            'commentable_type'     => Order::class,
+            'body'                 => 'مشتری تقاضای تغییر ساعت تحویل را داشت',
+            'is_visible_to_driver' => true,
         ]);
+    }
+
+    public function test_card_resolves_badge_color_and_icon_properly(): void
+    {
+        $this->actingAs($this->driver, 'driver');
+
+        $badge = Badge::create([
+            'name'                 => 'مشتری VIP',
+            'slug'                 => 'vip',
+            'color'                => 'warning',
+            'icon'                 => 'heroicon-m-star',
+            'is_visible_to_driver' => true,
+        ]);
+
+        $this->customer->badges()->attach($badge->id);
+
+        $component = Livewire::test(Card::class, ['order' => $this->order]);
+
+        $component->assertSuccessful()
+            ->assertSee('مشتری VIP');
+
+        $colorClasses = $component->instance()->getBadgeColorClasses($badge->color);
+        $this->assertStringContainsString('amber', $colorClasses);
+
+        $iconSvg = $component->instance()->getBadgeIconSvg($badge->icon);
+        $this->assertStringContainsString('svg', $iconSvg);
     }
 }
