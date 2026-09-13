@@ -9,7 +9,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class DriverLocation extends Model
 {
     use HasFactory;
-    protected $guarded;
+    protected $fillable = [
+        'driver_id',
+        'latitude',
+        'longitude',
+        'speed',
+        'battery_level',
+    ];
 
     public function driver(): BelongsTo
     {
