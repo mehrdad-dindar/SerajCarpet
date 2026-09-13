@@ -1,64 +1,56 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Filament\Pages;
 
+use App\Models\Driver;
 use App\Models\DriverLocation;
-use Filament\Forms\Contracts\HasForms;
+use App\Models\DriverLocationLog;
+use Carbon\Carbon;
 use Filament\Pages\Page;
-use Filament\Tables\Columns\TextColumn;
-use Filament\Tables\Concerns\InteractsWithTable;
-use Filament\Tables\Contracts\HasTable;
-use Filament\Tables\Table;
-use Illuminate\Contracts\Support\Htmlable;
-use Illuminate\Database\Eloquent\Model;
+use Illuminate\Contracts\View\View;
 
-class ShowDriverLocations extends Page implements HasTable
+class ShowDriverLocations extends Page
 {
-    use InteractsWithTable;
     protected static ?string $navigationIcon = 'heroicon-o-map';
     protected static ?string $activeNavigationIcon = 'heroicon-s-map';
+    protected static ?string $navigationGroup = 'Management';
+    protected static ?string $navigationLabel = 'موقعیت و خط سیر ناوگان';
+    protected static ?string $title = 'پایش زنده موقعیت و ردیابی خط سیر رانندگان';
+    protected static ?int $navigationSort = 6;
+
     protected static string $view = 'filament.pages.show-driver-locations';
-    protected static ?string $navigationLabel = "موقعیت رانندگان";
 
-    public function getDriverLocations()
-    {
-        return DriverLocation::where('updated_at', '>=', now()->subMinutes(30))->get();
-    }
-    public static function getNavigationBadge(): ?string
-    {
-        return "زنده";
-    }
-    protected static ?string $navigationBadgeTooltip = 'آخرین موقعیت راننده ها در ۳۰ دقیقه گذشته';
+    // فیلتر انتخاب راننده خاص جهت رسم خط سیر تردد امروز
+    public ?int $selectedDriverId = null;
 
-    public function table(Table $table): Table
+    public function getActiveDriversProperty()
     {
-        return $table
-            ->query(DriverLocation::query())
-            ->columns([
-                TextColumn::make('driver.name')
-                    ->translateLabel(),
-                TextColumn::make('location')
-                    ->translateLabel()
-                    ->url(function (Model $record): string {
-                        return sprintf(
-                            'https://nshn.ir/?lat=%s&lng=%s',
-                            $record->latitude,
-                            $record->longitude
-                        );
-                    }, true)
-                    ->getStateUsing(fn ($record) => $record->latitude.','.$record->longitude),
-                TextColumn::make('updated_at')
-                    ->jalaliDateTime('l - d F Y - H:i:s')
-                    ->label('آخرین بروزرسانی'),
+        return Driver::with('location')->where('status', '!=', 'offline')->get();
+    }
+
+    /**
+     * واکشی نقاط خط سیر راننده انتخابی در طول روز جاری
+     */
+    public function getDriverTrailProperty(): array
+    {
+        if (! $this->selectedDriverId) {
+            return [];
+        }
+
+        return DriverLocationLog::query()
+            ->where('driver_id', $this->selectedDriverId)
+            ->whereDate('created_at', Carbon::today())
+            ->orderBy('created_at', 'asc')
+            ->get()
+            ->map(fn ($log) => [
+                'lat'     => (float) $log->latitude,
+                'lng'     => (float) $log->longitude,
+                'speed'   => (float) $log->speed,
+                'battery' => $log->battery_level,
+                'time'    => verta($log->created_at)->format('H:i:s'),
             ])
-            ->filters([
-                // ...
-            ])
-            ->actions([
-                // ...
-            ])
-            ->bulkActions([
-                // ...
-            ]);
+            ->toArray();
     }
 }

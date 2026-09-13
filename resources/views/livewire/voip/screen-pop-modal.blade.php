@@ -38,7 +38,6 @@
             Livewire.on('call-state-synced', (eventData) => {
                 const data = Array.isArray(eventData) ? eventData[0] : eventData;
 
-                // اگر قبلا در localStorage ثبت شده که این تماس پاسخ داده شده، نباید به ringing برگردد
                 const savedCall = localStorage.getItem('seraj_active_call');
                 if (savedCall) {
                     const localData = JSON.parse(savedCall);
@@ -49,7 +48,7 @@
                 }
 
                 this.activeCall = data.activeCall;
-                this.customerUrl = data.customerUrl;
+                this.customerUrl = data.customerUrl || data.activeCall?.customer_url || '';
                 this.callStatus = data.callStatus || 'ringing';
 
                 if (this.callStatus === 'connected' && data.startTime) {
@@ -82,7 +81,7 @@
 
         loadCallData(data) {
             this.activeCall = data.activeCall;
-            this.customerUrl = data.customerUrl;
+            this.customerUrl = data.customerUrl || data.activeCall?.customer_url || '';
             this.callStatus = data.callStatus || 'connected';
             this.startTime = data.startTime;
             this.isOpen = true;
@@ -111,7 +110,6 @@
         startTimer() {
             this.startTime = Date.now();
 
-            // ذخیره در localStorage برای تمام تب‌های باز
             localStorage.setItem('seraj_active_call', JSON.stringify({
                 activeCall: this.activeCall,
                 customerUrl: this.customerUrl,
@@ -119,9 +117,7 @@
                 startTime: this.startTime
             }));
 
-            // اطلاع به سرور تا وضعیت در کش نیز connected شود
             $wire.answerCallOnServer(this.startTime);
-
             this.startTimerFromTimestamp();
         },
 
@@ -160,21 +156,26 @@
             return `${m}:${s}`;
         },
 
+        getTargetUrl() {
+            return this.customerUrl || this.activeCall?.customer_url || '';
+        },
+
         answerCall() {
             this.stopAudio();
             this.callStatus = 'connected';
             this.startTimer();
 
-            if (this.customerUrl) {
-                const newTab = window.open(this.customerUrl, '_blank');
+            const targetUrl = this.getTargetUrl();
+
+            if (targetUrl) {
+                const newTab = window.open(targetUrl, '_blank');
                 if (!newTab || newTab.closed || typeof newTab.closed === 'undefined') {
-                    window.location.href = this.customerUrl;
+                    window.location.href = targetUrl;
                 }
             }
         },
 
         hangupCall() {
-            // حذف از localStorage برای بسته شدن در تمام تب‌ها
             localStorage.removeItem('seraj_active_call');
             this.resetCallState();
             $wire.closePopup();
@@ -192,7 +193,7 @@
         <div class="fixed top-5 inset-x-0 z-[9999] flex justify-center px-4 pointer-events-none transition-all duration-300" dir="ltr">
             <div
                 style="background: #1c1c1e; border: 1px solid rgba(255, 255, 255, 0.12);"
-                class="pointer-events-auto flex items-center justify-between gap-4 sm:gap-8 px-4 py-2.5 sm:px-6 sm:py-3 rounded-full shadow-[0_25px_60px_rgba(0,0,0,0.85)] max-w-lg w-full transition-all transform animate-fade-in"
+                class="pointer-events-auto flex items-center justify-between gap-4 sm:gap-8 px-4 py-2.5 sm:px-6 sm:py-3 rounded-full shadow-[0_25px_60px_rgba(0,0,0,0.85)] max-w-xl w-full transition-all transform animate-fade-in"
             >
 
                 {{-- آواتار و مشخصات تماس --}}
@@ -222,42 +223,78 @@
                     </div>
 
                     <div class="min-w-0 flex flex-col justify-center text-left">
-                        <div class="flex items-baseline gap-2">
-                            <h4
-                                class="text-base font-bold text-white truncate max-w-[140px] sm:max-w-[180px]"
+                        {{-- سطر ۱: نام مشتری (کلیک‌خور جهت باز کردن مستقیم پرونده)، نشان‌ها و شماره تلفن --}}
+                        <div class="flex items-center gap-2">
+                            <a
+                                :href="getTargetUrl() || '#'"
+                                target="_blank"
+                                class="text-base font-bold text-white truncate max-w-[120px] sm:max-w-[170px] hover:text-amber-400 hover:underline cursor-pointer"
                                 x-text="activeCall?.customer?.name || 'مشتری جدید'"
-                            ></h4>
+                                title="مشاهده پرونده در تب جدید"
+                            ></a>
+
+                            {{-- نشان هویتی به صورت یک پین مینیاتوری در کنار نام --}}
+                            <template x-if="activeCall?.customer?.badges && activeCall.customer.badges.length > 0">
+                                <span
+                                    class="text-[10px] font-black px-2 py-0.5 rounded-full border truncate max-w-[85px]"
+                                    :class="{
+                                        'bg-rose-500/25 text-rose-300 border-rose-500/50': activeCall.customer.badges[0].color === 'danger',
+                                        'bg-amber-500/25 text-amber-300 border-amber-500/50': activeCall.customer.badges[0].color === 'warning',
+                                        'bg-emerald-500/25 text-emerald-300 border-emerald-500/50': activeCall.customer.badges[0].color === 'success',
+                                        'bg-sky-500/25 text-sky-300 border-sky-500/50': activeCall.customer.badges[0].color === 'info',
+                                        'bg-purple-500/25 text-purple-300 border-purple-500/50': activeCall.customer.badges[0].color === 'primary',
+                                        'bg-zinc-700 text-zinc-300 border-zinc-600': activeCall.customer.badges[0].color === 'gray'
+                                    }"
+                                    x-text="activeCall.customer.badges[0].name"
+                                ></span>
+                            </template>
+
                             <span
                                 class="text-xs sm:text-sm font-mono text-[#8e8e93] tracking-wide truncate"
                                 x-text="activeCall?.caller_id || ''"
                             ></span>
                         </div>
 
-                        {{-- وضعیت تماس / ثانیه‌شمار زنده مکالمه --}}
-                        <div class="text-xs font-mono mt-0.5 flex items-center gap-1.5">
+                        {{-- سطر ۲: وضعیت تماس و لینک دائم پرونده مشتری (هم در زمان زنگ خوردن، هم در مکالمه) --}}
+                        <div class="text-xs font-mono mt-0.5 flex items-center gap-2">
+                            {{-- وضعیت زنگ خوردن --}}
                             <template x-if="callStatus === 'ringing'">
-                                <span class="text-amber-400 flex items-center gap-1">
-                                    <span class="inline-block w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping"></span>
-                                    تماس ورودی (داخلی <span x-text="activeCall?.extension || '۱۰۱'"></span>)
-                                </span>
+                                <div class="flex items-center gap-2">
+                                    <span class="text-amber-400 flex items-center gap-1 truncate max-w-[190px] sm:max-w-[240px]">
+                                        <span class="inline-block w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping shrink-0"></span>
+                                        <span class="truncate" x-text="activeCall?.customer?.latest_warning ? ('⚠️ ' + activeCall.customer.latest_warning) : ('داخلی ' + (activeCall?.extension || '۱۰۱'))"></span>
+                                    </span>
+
+                                    <span class="text-zinc-500">•</span>
+
+                                    {{-- لینک صریح پرونده مشتری در حالت زنگ خوردن --}}
+                                    <a
+                                        :href="getTargetUrl() || '#'"
+                                        target="_blank"
+                                        class="text-xs text-amber-400 hover:text-amber-300 underline font-sans shrink-0 cursor-pointer"
+                                    >
+                                        پرونده مشتری
+                                    </a>
+                                </div>
                             </template>
 
+                            {{-- وضعیت مکالمه متصل --}}
                             <template x-if="callStatus === 'connected'">
                                 <div class="flex items-center gap-2">
                                     <span class="text-emerald-400 font-bold flex items-center gap-1">
                                         <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
                                         <span x-text="formattedTime">00:00</span>
                                     </span>
+
                                     <span class="text-zinc-500">•</span>
-                                    <template x-if="customerUrl">
-                                        <a
-                                            :href="customerUrl"
-                                            class="text-xs text-amber-400 hover:text-amber-300 underline font-sans"
-                                            title="مشاهده پرونده"
-                                        >
-                                            پرونده مشتری
-                                        </a>
-                                    </template>
+
+                                    <a
+                                        :href="getTargetUrl() || '#'"
+                                        target="_blank"
+                                        class="text-xs text-amber-400 hover:text-amber-300 underline font-sans shrink-0 cursor-pointer"
+                                    >
+                                        پرونده مشتری
+                                    </a>
                                 </div>
                             </template>
                         </div>
@@ -266,14 +303,14 @@
 
                 {{-- بخش دکمه‌ها --}}
                 <div class="flex items-center gap-3 flex-shrink-0">
-                    {{-- دکمه سبز فقط در حالت ringing نمایش داده می‌شود --}}
+                    {{-- دکمه سبز: پاسخ به تماس و باز کردن هم‌زمان پرونده در تب جدید --}}
                     <template x-if="callStatus === 'ringing'">
                         <button
                             x-on:click="answerCall()"
                             type="button"
                             style="background-color: #34c759;"
-                            class="w-11 h-11 sm:w-12 sm:h-12 rounded-full text-white flex items-center justify-center shadow-lg shadow-green-500/30 hover:scale-105 active:scale-95 transition-all"
-                            title="پاسخ و باز کردن پرونده در تب جدید"
+                            class="w-11 h-11 sm:w-12 sm:h-12 rounded-full text-white flex items-center justify-center shadow-lg shadow-green-500/30 hover:scale-105 active:scale-95 transition-all cursor-pointer"
+                            title="پاسخ و باز کردن پرونده مشتری در تب جدید"
                         >
                             <svg class="w-6 h-6 fill-current" viewBox="0 0 24 24">
                                 <path d="M6.62 10.79a15.053 15.053 0 006.59 6.59l2.2-2.2a1 1 0 011.02-.24c1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/>
@@ -281,13 +318,13 @@
                         </button>
                     </template>
 
-                    {{-- دکمه قرمز قطع تماس در هر دو حالت موجود است --}}
+                    {{-- دکمه قرمز: قطع تماس و بستن کپسول در تمام تب‌ها --}}
                     <button
                         x-on:click="hangupCall()"
                         type="button"
                         style="background-color: #ff3b30;"
-                        class="w-11 h-11 sm:w-12 sm:h-12 rounded-full text-white flex items-center justify-center shadow-lg shadow-red-500/30 hover:scale-105 active:scale-95 transition-all"
-                        title="قطع تماس و بستن نوار در تمام تب‌ها"
+                        class="w-11 h-11 sm:w-12 sm:h-12 rounded-full text-white flex items-center justify-center shadow-lg shadow-red-500/30 hover:scale-105 active:scale-95 transition-all cursor-pointer"
+                        title="قطع تماس و بستن پاپ‌آپ در تمام تب‌ها"
                     >
                         <svg class="w-6 h-6 fill-current transform rotate-[135deg]" viewBox="0 0 24 24">
                             <path d="M6.62 10.79a15.053 15.053 0 006.59 6.59l2.2-2.2a1 1 0 011.02-.24c1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/>

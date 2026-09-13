@@ -55,9 +55,20 @@ class DeliverOrder extends Component
     public int $previouslyPaidAmount = 0;
     public int $remainingPayable = 0;
 
+    // ۱. فیلدهای امضا و تفکیک وضعیت هر تخته
+    public ?string $customerSignatureBase64 = null;
+    public array $itemDeliveryDecisions = []; // آرایه‌ای از ['itemId' => 'delivered' | 'delayed']
+
     public function mount(Order $order): void
     {
-        $this->order = $order->load(['customer', 'address', 'items.property', 'items.color', 'invoice']);
+        $this->order = $order->loadMissing([
+            'customer.driverVisibleBadges',
+            'customer.driverVisibleComments',
+            'address',
+            'items.property',
+            'items.color',
+            'invoice'
+        ]);
 
         // اگر فاکتور هنوز صادر نشده، آن را صادر می‌کنیم
         if (! $this->order->invoice) {
@@ -67,13 +78,12 @@ class DeliverOrder extends Component
 
         $this->invoice = $this->order->invoice;
 
-        // محاسبه مبالغ پرداخت‌شده قبلی (در صورت وجود بیعانه یا کارت به کارت قبلی)
-        $this->totalPayableAmount = (int) ($this->invoice?->amount ?? $this->order->total);
-        $this->previouslyPaidAmount = (int) Transaction::where('invoice_id', $this->invoice?->id)
-            ->where('status', Transaction::STATUS_SUCCESS)
-            ->sum('paid');
+        // پیش‌فرض: تمام اقلام تحویل داده می‌شوند
+        foreach ($this->order->items as $item) {
+            $this->itemDeliveryDecisions[$item->id] = 'delivered';
+        }
 
-        $this->remainingPayable = max(0, $this->totalPayableAmount - $this->previouslyPaidAmount);
+        $this->recalculatePayableForCurrentSelection();
     }
 
     /**
@@ -134,45 +144,71 @@ class DeliverOrder extends Component
         }
     }
 
+    // ۳. تغییر وضعیت یک تخته بین «تحویل» و «کسری/مانده در کارخانه»
+    public function setItemDecision(int $itemId, string $status): void
+    {
+        $this->itemDeliveryDecisions[$itemId] = $status;
+        $this->recalculatePayableForCurrentSelection();
+    }
+
+    // ۴. محاسبه لحظه‌ای مبالغ قابل پرداخت و مانده
+    public function recalculatePayableForCurrentSelection(): void
+    {
+        $deliveredSubTotal = 0;
+        $delayedSubTotal = 0;
+
+        foreach ($this->order->items as $item) {
+            if (($this->itemDeliveryDecisions[$item->id] ?? 'delivered') === 'delivered') {
+                $deliveredSubTotal += (int) $item->sub_total;
+            } else {
+                $delayedSubTotal += (int) $item->sub_total;
+            }
+        }
+
+        $discount = (int) ($this->order->discount ?? 0);
+        $this->totalPayableAmount = max(0, $deliveredSubTotal - $discount);
+
+        $this->previouslyPaidAmount = (int) Transaction::where('invoice_id', $this->invoice?->id)
+            ->where('status', Transaction::STATUS_SUCCESS)
+            ->sum('paid');
+
+        $this->remainingPayable = max(0, $this->totalPayableAmount - $this->previouslyPaidAmount);
+    }
+
     /**
      * ثبت تسویه نهایی، تغییر وضعیت به delivered_and_paid و فعال‌سازی نظرسنجی
      */
     public function finalizeDelivery(): void
     {
-        // بررسی تطبیق تمام اقلام
-        $totalItemsCount = $this->order->items->count();
-        if ($totalItemsCount > 0 && count($this->verifiedItemIds) < $totalItemsCount) {
-            $this->alert('warning', 'لطفاً سلامت و تحویل تمامی تخته‌های فرش را در چک‌لیست بالا تیک بزنید.');
+        $deliveredIds = collect($this->itemDeliveryDecisions)
+            ->filter(fn ($decision) => $decision === 'delivered')
+            ->keys()
+            ->map(fn ($id) => (int) $id)
+            ->toArray();
+
+        if (empty($deliveredIds)) {
+            $this->alert('warning', 'حداقل یک تخته فرش باید تحویل مشتری شود؛ در غیر این صورت گزینه «مراجعه مجدد» را انتخاب کنید.');
             return;
         }
 
-        // بررسی پرداخت کارتخوان
+        // اعتبارسنجی کارتخوان در صورت پرداخت با پوز
         if ($this->paymentMethod === 'pos') {
             $this->validate([
-                'posRrn'            => 'required|string|min:4|max:30',
-                'posReceiptPhoto'   => 'nullable|image|max:10240',
-            ], [
-                'posRrn.required'   => 'شماره پیگیری یا مرجع کارتخوان الزامی است.',
-            ]);
+                'posRrn' => 'required|string|min:4|max:30',
+            ], ['posRrn.required' => 'شماره پیگیری کارتخوان الزامی است.']);
         }
 
-        // در صورت پرداخت آنلاین، وضعیت فاکتور باید حتماً paid باشد
-        if (in_array($this->paymentMethod, ['online_qr', 'online_sms'], true)) {
-            $this->invoice->refresh();
-            if ($this->invoice->status !== 'paid' && $this->remainingPayable > 0) {
-                $this->alert('error', 'هنوز تراکنش موفقی از سوی مشتری برای این فاکتور ثبت نشده است.');
-                return;
-            }
-        }
+        DB::transaction(function () use ($deliveredIds) {
+            $isPartial = count($deliveredIds) < $this->order->items->count();
 
-        DB::transaction(function () {
-            $deliveredStatusId = OrderStatus::where('name', OrderStatusEnum::DELIVERED_AND_PAID->value)->value('id');
+            // الف) تعدیل فاکتور از طریق متد اختصاصی InvoiceService
+            $adjustment = app(InvoiceService::class)->adjustForPartialDelivery($this->order, $deliveredIds);
 
-            // ۱. ثبت تراکنش کارتخوان یا نقدی
+            // ب) ثبت تراکنش کارتخوان یا نقدی برای مبالغ اقلام تحویلی
             if ($this->remainingPayable > 0 && in_array($this->paymentMethod, ['pos', 'cash'], true)) {
                 $paymentId = md5(uniqid('driver_', true));
 
-                $transaction = Transaction::create([
+                Transaction::create([
                     'payment_id'         => $paymentId,
                     'customer_id'        => $this->order->customer_id,
                     'invoice_id'         => $this->invoice->id,
@@ -185,40 +221,48 @@ class DeliverOrder extends Component
                         'driver_id'   => auth('driver')->id(),
                         'driver_name' => auth('driver')->user()?->name,
                         'date'        => now()->toDateTimeString(),
+                        'is_partial'  => $isPartial,
                     ],
                 ]);
-
-                // ثبت عکس رسید پوز در کامنت سفارش در صورت ارسال
-                if ($this->posReceiptPhoto) {
-                    $comment = $this->order->comments()->create([
-                        'body'           => "رسید کارتخوان سیار (پیگیری: {$this->posRrn})",
-                        'commenter_type' => get_class(auth('driver')->user()),
-                        'commenter_id'   => auth('driver')->id(),
-                    ]);
-
-                    $comment->addMedia($this->posReceiptPhoto->getRealPath())
-                        ->usingFileName("pos_receipt_{$transaction->id}.jpg")
-                        ->toMediaCollection('attachments');
-                }
 
                 $this->invoice->update(['status' => 'paid']);
             }
 
-            // ۲. ثبت تحویل نهایی سفارش
-            $this->order->update([
-                'status_id' => $deliveredStatusId,
-            ]);
+            // ج) ذخیره امضای تحویل مشتری با متادیتای حقوقی
+            if ($this->customerSignatureBase64) {
+                $this->order->addMediaFromBase64($this->customerSignatureBase64)
+                    ->usingFileName("signature_delivery_{$this->order->id}.png")
+                    ->withCustomProperties([
+                        'ip'         => request()->ip(),
+                        'signed_at'  => now()->toIso8601String(),
+                        'disclaimer' => 'اینجانب اقلام شسته‌شده فوق را به صورت صحیح و سالم تحویل گرفتم.',
+                        'is_partial' => $isPartial,
+                    ])
+                    ->toMediaCollection('delivery_signature');
+            }
 
-            // ۳. ثبت لاگ سیستمی در تاریخچه سفارش
+            // د) وضعیت سفارش: در صورت کسری -> PARTIALLY_DELIVERED، در صورت کامل -> DELIVERED_AND_PAID
+            $targetStatusName = $isPartial
+                ? OrderStatusEnum::PARTIALLY_DELIVERED->value
+                : OrderStatusEnum::DELIVERED_AND_PAID->value;
+
+            $statusId = OrderStatus::where('name', $targetStatusName)->value('id') ?? OrderStatus::first()->id;
+
+            $this->order->update(['status_id' => $statusId]);
+
+            // ه) ثبت لاگ شفاف با جزئیات اقلام تحویلی و مانده
             activity('order')
                 ->causedBy(auth('driver')->user())
                 ->performedOn($this->order)
                 ->withProperties([
-                    'payment_method' => $this->paymentMethod,
-                    'paid_amount'    => $this->remainingPayable,
+                    'payment_method'  => $this->paymentMethod,
+                    'delivered_count' => count($deliveredIds),
+                    'delayed_count'   => $adjustment['delayed_count'],
+                    'paid_amount'     => $this->remainingPayable,
+                    'deferred_amount' => $adjustment['deferred_amount'],
                     'items_count'    => count($this->verifiedItemIds),
                 ])
-                ->log('تحویل قطعی سفارش به مشتری و تسویه حساب در محل');
+                ->log($isPartial ? 'تحویل ناقص سفارش با ثبت کسری در کارخانه' : 'تحویل و تسویه کامل کلیه اقلام سفارش');
 
             // ۴. انتشار رویداد جهت ارسال خودکار نظرسنجی رضایت‌پرسلاین
             $latestActivity = Activity::forSubject($this->order)->latest()->first();
@@ -227,11 +271,7 @@ class DeliverOrder extends Component
             }
         });
 
-        $this->alert('success', "سفارش #{$this->order->id} با موفقیت تحویل و تسویه شد.", [
-            'position' => 'center',
-            'timer' => 3000,
-        ]);
-
+        $this->alert('success', 'رسید تحویل ثبت شد.');
         $this->redirect(route('driver.orders'));
     }
 

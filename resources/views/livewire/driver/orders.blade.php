@@ -1,4 +1,4 @@
-<div class="space-y-4" dir="rtl">
+<div class="space-y-4 pb-44" dir="rtl">
 
     {{-- نوار هدر شیفت و تعداد توقف‌ها --}}
     <div class="bg-white dark:bg-slate-900 p-4 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center justify-between">

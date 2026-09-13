@@ -223,25 +223,38 @@ class DriverGPSTracker {
         this.timerId = setInterval(() => this.sendCurrentPosition(), this.updateInterval);
     }
 
-    sendCurrentPosition() {
+    async sendCurrentPosition() {
         if (!navigator.onLine) return;
+
+        // دریافت درصد شارژ باتری گوشی راننده در صورت پشتیبانی مرورگر
+        let batteryLevel = null;
+        if ('getBattery' in navigator) {
+            try {
+                const battery = await navigator.getBattery();
+                batteryLevel = Math.round(battery.level * 100);
+            } catch (e) {}
+        }
 
         navigator.geolocation.getCurrentPosition(
             (pos) => {
                 const lat = pos.coords.latitude;
                 const lng = pos.coords.longitude;
+                // تبدیل سرعت از متر بر ثانیه به کیلومتر بر ساعت
+                const speed = pos.coords.speed ? Math.round(pos.coords.speed * 3.6) : 0;
 
                 this.lastLat = lat;
                 this.lastLng = lng;
 
-                this.postLocationToServer(lat, lng);
+                this.postLocationToServer(lat, lng, speed, batteryLevel);
             },
-            () => {},
+            () => {
+                this.updateIndicatorUI(false);
+            },
             { enableHighAccuracy: true, timeout: 8000 }
         );
     }
 
-    async postLocationToServer(latitude, longitude) {
+    async postLocationToServer(latitude, longitude, speed, battery_level) {
         const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
         try {
             await fetch('/dashboard/update-location', {
@@ -251,9 +264,12 @@ class DriverGPSTracker {
                     'Accept': 'application/json',
                     'X-CSRF-TOKEN': csrfToken || '',
                 },
-                body: JSON.stringify({ latitude, longitude }),
+                body: JSON.stringify({ latitude, longitude, speed, battery_level }),
             });
-        } catch (e) {}
+            this.updateIndicatorUI(true);
+        } catch (e) {
+            this.updateIndicatorUI(false);
+        }
     }
 }
 

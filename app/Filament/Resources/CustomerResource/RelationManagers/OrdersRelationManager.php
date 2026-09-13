@@ -585,7 +585,28 @@ class OrdersRelationManager extends RelationManager
                 }),*/
             ])
             ->headerActions([
-                Tables\Actions\CreateAction::make(),
+                Tables\Actions\CreateAction::make()
+                    ->mutateFormDataUsing(function (array $data): array {
+                        if (
+                            isset($data['reservation_date'], $data['reservation_time'])
+                        ) {
+                            $data['time_apply_status'] = Carbon::parse(
+                                "{$data['reservation_date']} {$data['reservation_time']}"
+                            );
+                        }
+
+                        if (isset($data['options'])) {
+                            $data['options'] = array_map('intval', $data['options']);
+                        }
+
+                        unset(
+                            $data['reservation_date'],
+                            $data['reservation_time'],
+                            $data['comment']
+                        );
+
+                        return $data;
+                    }),
             ])
             ->actions([
                 Tables\Actions\ActionGroup::make([
@@ -612,7 +633,28 @@ class OrdersRelationManager extends RelationManager
                         ->requiresConfirmation()
                         ->modalHeading(__('Are you sure you want to issue an invoice for this order?')),
                     Tables\Actions\ViewAction::make(),
-                    Tables\Actions\EditAction::make(),
+                    Tables\Actions\EditAction::make()
+                        ->mutateFormDataUsing(function (array $data): array {
+                            if (
+                                isset($data['reservation_date'], $data['reservation_time'])
+                            ) {
+                                $data['time_apply_status'] = Carbon::parse(
+                                    "{$data['reservation_date']} {$data['reservation_time']}"
+                                );
+                            }
+
+                            if (isset($data['options'])) {
+                                $data['options'] = array_map('intval', $data['options']);
+                            }
+
+                            unset(
+                                $data['reservation_date'],
+                                $data['reservation_time'],
+                                $data['comment']
+                            );
+
+                            return $data;
+                        }),
                     Tables\Actions\DeleteAction::make(),
                 ]),
                 ])
@@ -654,7 +696,7 @@ class OrdersRelationManager extends RelationManager
                                 ->visible(
                                     fn (Get $get): bool => OrderStatus::where(
                                         'id',
-                                        intval($get('status_id'))
+                                            (int)$get('status_id')
                                     )->value('has_time') == true
                                 )
                                 ->schema([

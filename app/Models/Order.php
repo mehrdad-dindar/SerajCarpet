@@ -159,4 +159,15 @@ class Order extends Model implements HasMedia
             ->dontSubmitEmptyLogs()
             ->logOnlyDirty();
     }
+
+    public function registerMediaCollections(): void
+    {
+        $this->addMediaCollection('customer_signature')
+            ->useDisk('media')
+            ->singleFile();
+
+        $this->addMediaCollection('delivery_signature')
+            ->useDisk('media')
+            ->singleFile();
+    }
 }

@@ -55,4 +55,9 @@ class Driver extends Authenticatable
     {
         return $this->morphMany(Comment::class, 'commenter');
     }
+
+    public function locationLogs(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(DriverLocationLog::class);
+    }
 }

@@ -1,24 +1,47 @@
 <div class="space-y-5 pb-12" dir="rtl" wire:poll.3s="checkInvoicePaymentStatus">
 
     {{-- هدر مشخصات مشتری و سفارش --}}
-    <div class="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center justify-between">
-        <div>
-            <span class="text-[10px] font-bold text-sky-600 dark:text-sky-400 block">تحویل فرش‌های تمیز به مشتری</span>
-            <h2 class="text-base font-black text-slate-900 dark:text-white mt-0.5">
-                {{ $order->customer?->name ?? 'مشتری محترم' }} (#{{ $order->id }})
-            </h2>
-            <span class="text-xs font-mono text-slate-500" dir="ltr">{{ $order->customer?->phone }}</span>
+    <div class="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-3">
+        <div class="flex items-center justify-between">
+            <div>
+                <span class="text-[10px] font-bold text-sky-600 dark:text-sky-400 block">تحویل فرش‌های تمیز به مشتری</span>
+                <h2 class="text-base font-black text-slate-900 dark:text-white mt-0.5">
+                    {{ $order->customer?->name ?? 'مشتری محترم' }} (#{{ $order->id }})
+                </h2>
+                <span class="text-xs font-mono text-slate-500" dir="ltr">{{ $order->customer?->phone }}</span>
+            </div>
+
+            {{-- دکمه عدم حضور مشتری / مراجعه مجدد --}}
+            <button
+                wire:click="$set('showRevisitModal', true)"
+                type="button"
+                class="py-2 px-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 font-bold text-xs border border-rose-200 dark:border-rose-900 flex items-center gap-1.5 active:scale-95 transition"
+            >
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                <span>مراجعه مجدد</span>
+            </button>
         </div>
 
-        {{-- دکمه عدم حضور مشتری / مراجعه مجدد --}}
-        <button
-            wire:click="$set('showRevisitModal', true)"
-            type="button"
-            class="py-2 px-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 font-bold text-xs border border-rose-200 dark:border-rose-900 flex items-center gap-1.5 active:scale-95 transition"
-        >
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-            <span>مراجعه مجدد</span>
-        </button>
+        {{-- نشان‌های مشتری مجاز برای راننده --}}
+        @if($order->customer && $order->customer->driverVisibleBadges->isNotEmpty())
+            <div class="flex items-center gap-1.5 flex-wrap pt-2 border-t border-slate-100 dark:border-slate-800">
+                @foreach($order->customer->driverVisibleBadges as $badge)
+                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black border bg-sky-50 dark:bg-sky-950/50 text-sky-800 dark:text-sky-300 border-sky-200 dark:border-sky-800">
+                        {{ $badge->name }}
+                    </span>
+                @endforeach
+            </div>
+        @endif
+
+        {{-- تذکرات و هشدارهای مهم تسویه --}}
+        @if($order->customer && $order->customer->driverVisibleComments->isNotEmpty())
+            <div class="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs space-y-1">
+                <span class="font-bold block text-[11px]">⚠️ تذکر مهم دفتر در زمان تحویل:</span>
+                @foreach($order->customer->driverVisibleComments as $c)
+                    <p class="text-[11px] leading-relaxed">{{ $c->body }}</p>
+                @endforeach
+            </div>
+        @endif
     </div>
 
     {{-- ۱. چک‌لیست تطبیق اقلام در زمان تحویل --}}
@@ -75,6 +98,61 @@
             @endforeach
         </div>
     </div>
+
+    {{-- ۱. چک‌لیست اقلام تحویلی با تفکیک تحویل یا کسری کارخانه --}}
+    <div class="space-y-2.5">
+        @foreach($order->items as $item)
+            @php
+                $decision = $itemDeliveryDecisions[$item->id] ?? 'delivered';
+                $isDelivered = $decision === 'delivered';
+                $opts = is_array($item->options) ? $item->options : [];
+                $tagCode = $opts['tag_code'] ?? "{$order->id}-{$loop->iteration}";
+            @endphp
+
+            <div class="p-3.5 rounded-2xl border transition {{ $isDelivered ? 'bg-emerald-50/70 border-emerald-500 dark:bg-emerald-950/40' : 'bg-rose-50/80 border-rose-400 dark:bg-rose-950/40' }}">
+                <div class="flex items-center justify-between mb-2">
+                    <div>
+                        <strong class="text-xs font-bold text-slate-800 dark:text-slate-100 block">
+                            {{ $item->property?->fullTitle ?? 'فرش' }}
+                        </strong>
+                        <div class="flex items-center gap-2 text-[10px] text-slate-500 font-mono">
+                            <span>تگ: {{ $tagCode }}</span>
+                            <span>•</span>
+                            <span>{{ $item->dimensions }} متری</span>
+                        </div>
+                    </div>
+                    <span class="text-xs font-mono font-bold {{ $isDelivered ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500' }}">
+                            {{ number_format((int) $item->sub_total) }} ت
+                        </span>
+                </div>
+
+                {{-- سوئیچ تعیین وضعیت این تخته: تحویل به مشتری یا کسری کارخانه --}}
+                <div class="grid grid-cols-2 gap-1.5 p-1 bg-white/80 dark:bg-slate-900/80 rounded-xl border border-slate-200 dark:border-slate-700 text-center">
+                    <button
+                        type="button"
+                        wire:click="setItemDecision({{ $item->id }}, 'delivered')"
+                        class="py-1.5 rounded-lg text-[11px] font-black transition {{ $isDelivered ? 'bg-emerald-500 text-white shadow-sm' : 'text-slate-500 hover:bg-slate-100' }}"
+                    >
+                        ✓ تحویل به مشتری
+                    </button>
+                    <button
+                        type="button"
+                        wire:click="setItemDecision({{ $item->id }}, 'delayed')"
+                        class="py-1.5 rounded-lg text-[11px] font-black transition {{ ! $isDelivered ? 'bg-rose-500 text-white shadow-sm' : 'text-slate-500 hover:bg-slate-100' }}"
+                    >
+                        ⚠️ مانده در کارخانه (کسری)
+                    </button>
+                </div>
+            </div>
+        @endforeach
+    </div>
+
+    {{-- پد امضای دیجیتال تحویل مشتری --}}
+    <x-signature-pad
+        wire-model="customerSignatureBase64"
+        title="امضای مشتری در زمان تحویل گرفتن فرش شسته شده"
+        disclaimer="اینجانب اقلام فوق را به صورت کامل و سالم تحویل گرفته و صحت تسویه حساب را تایید می‌نمایم."
+    />
 
     {{-- ۲. بخش تسویه حساب و روش‌های پرداخت --}}
     <div class="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-4">

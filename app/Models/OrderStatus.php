@@ -23,6 +23,7 @@ class OrderStatus extends Model
     public const READY_FOR_DELIVERY = 'ready_for_delivery';
     public const IN_DISTRIBUTION_LIST = 'in_distribution_list';
     public const DELIVERED_AND_PAID = 'delivered_and_paid';
+    public const PARTIALLY_DELIVERED = 'partially_delivered';
 
     protected $guarded = [];
 

@@ -1,40 +1,58 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Models;
 
 use Hashids\Hashids;
-use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
-use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
 class Customer extends Authenticatable
 {
-    use HasFactory, Notifiable;
+    use HasFactory;
+    use Notifiable;
 
-    protected $guarded;
+    protected $guarded = [];
 
-    protected static function boot()
+    protected static function boot(): void
     {
         parent::boot();
 
-        static::saving(function ($model) {
+        static::saving(function ($model): void {
             $model->id_name = $model->generateIdName($model->phone, $model->name);
+        });
+
+        // اتصال خودکار لاگ‌های تماس ناشناس گذشته به مشتری جدید
+        static::saved(function (Customer $customer): void {
+            $phones = array_filter([$customer->phone, $customer->phone2]);
+            if (! empty($phones)) {
+                CallLog::whereNull('customer_id')
+                    ->where(function ($query) use ($phones): void {
+                        $query->whereIn('caller_id', $phones);
+                        foreach ($phones as $phone) {
+                            $shortNumber = ltrim($phone, '0');
+                            $query->orWhere('caller_id', 'like', "%{$shortNumber}%");
+                        }
+                    })
+                    ->update(['customer_id' => $customer->id]);
+            }
         });
     }
 
-    private function generateIdName($phone, $name)
+    private function generateIdName(?string $phone, ?string $name): string
     {
-        return trim($phone . ' ' . ($name ?? ''));
+        return trim(($phone ?? '') . ' ' . ($name ?? ''));
     }
 
     protected $hidden = [
-        'password', 'remember_token',
+        'password',
+        'remember_token',
     ];
 
     protected $casts = [
@@ -46,19 +64,6 @@ class Customer extends Authenticatable
         return $this->hasMany(Address::class, 'customer_id');
     }
 
-    /*protected function createdAt(): Attribute
-    {
-        return Attribute::make(
-            get: fn (string $value) => verta($value)->format('d F Y - H:i'),
-        );
-
-    }*/
-
-    /**
-     * Retrieve the tokens associated with this instance.
-     *
-     * @return MorphMany
-     */
     public function tokens(): MorphMany
     {
         return $this->morphMany(Token::class, 'tokenable');
@@ -71,13 +76,51 @@ class Customer extends Authenticatable
 
     public function getHashedId(): string
     {
-        $hashids = new Hashids('', 6);
-        return $hashids->encode($this->id);
+        return (new Hashids('', 6))->encode($this->id);
     }
 
-    public function comments()
+    /**
+     * کامنت‌هایی که این مشتری خودش ثبت کرده است
+     */
+    public function comments(): MorphMany
     {
         return $this->morphMany(Comment::class, 'commenter');
+    }
+
+    /**
+     * کامنت‌ها و یادداشت‌های مدیریتی ثبت‌شده درباره این مشتری
+     */
+    public function adminComments(): MorphMany
+    {
+        return $this->morphMany(Comment::class, 'commentable')->latest('id');
+    }
+
+    /**
+     * کامنت‌های مدیریتی مشتری که اجازه رویت به راننده را دارند
+     */
+    public function driverVisibleComments(): MorphMany
+    {
+        return $this->morphMany(Comment::class, 'commentable')
+            ->where('is_visible_to_driver', true)
+            ->latest('id');
+    }
+
+    /**
+     * تمامی نشان‌ها (Badges) الصاق‌شده به این مشتری
+     */
+    public function badges(): BelongsToMany
+    {
+        return $this->belongsToMany(Badge::class, 'badge_customer')->withTimestamps();
+    }
+
+    /**
+     * نشان‌های مجاز برای مشاهده راننده
+     */
+    public function driverVisibleBadges(): BelongsToMany
+    {
+        return $this->belongsToMany(Badge::class, 'badge_customer')
+            ->where('badges.is_visible_to_driver', true)
+            ->withTimestamps();
     }
 
     public function invoices(): HasManyThrough
