@@ -1,5 +1,6 @@
 <div
     x-data="{
+        isRemoving: false,
         showNavModal: false,
         showStatusModal: false,
         copyAddress(text) {
@@ -7,7 +8,11 @@
             alert('آدرس در حافظه کپی شد.');
         }
     }"
-    class="relative rounded-3xl mb-4 select-none shadow-sm bg-white dark:bg-slate-900 p-5 border border-slate-200/80 dark:border-slate-800 space-y-3.5"
+    x-show="!isRemoving"
+    x-transition:leave="transition ease-in duration-300"
+    x-transition:leave-start="opacity-100 scale-100 max-h-[800px]"
+    x-transition:leave-end="opacity-0 scale-95 max-h-0 -translate-x-full overflow-hidden"
+    class="relative rounded-3xl mb-4 select-none shadow-sm bg-white dark:bg-slate-900 p-5 border border-slate-200/80 dark:border-slate-800 space-y-3.5 transition-all duration-300"
 >
     {{-- هدر کارت --}}
     <div class="flex items-start justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
@@ -158,7 +163,7 @@
             <div class="space-y-2">
                 <button
                     wire:click="carpetsReceived()"
-                    x-on:click="showStatusModal = false"
+                    x-on:click="showStatusModal = false; isRemoving = true"
                     type="button"
                     class="w-full py-3 px-4 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-xs flex items-center justify-between shadow-sm active:scale-95 transition"
                 >
@@ -168,7 +173,7 @@
 
                 <button
                     wire:click="deliveredAndPaid()"
-                    x-on:click="showStatusModal = false"
+                    x-on:click="showStatusModal = false; isRemoving = true"
                     type="button"
                     class="w-full py-3 px-4 rounded-2xl bg-sky-500 hover:bg-sky-600 text-white font-extrabold text-xs flex items-center justify-between shadow-sm active:scale-95 transition"
                 >
