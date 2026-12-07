@@ -123,20 +123,28 @@
             </span>
         </div>
 
-        {{-- نمایش دو شماره تلفن مشتری با دسترسی لمسی سریع --}}
-        <div class="p-2.5 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-100 dark:border-slate-700/60 flex items-center justify-between flex-wrap gap-2 text-xs">
-            <span class="font-bold text-slate-500">شماره‌های تماس:</span>
-            <div class="flex items-center gap-2">
+        {{-- نمایش شماره‌های تماس مشتری با دسترسی درشت و ارگونومیک برای راننده --}}
+        <div class="p-3 bg-slate-50 dark:bg-slate-800/70 rounded-2xl border border-slate-100 dark:border-slate-700/60 flex items-center justify-between flex-wrap gap-2">
+            <span class="text-xs font-bold text-slate-500">تماس با مشتری:</span>
+            <div class="flex items-center gap-2 flex-1 justify-end">
                 @if($order->customer?->phone)
-                    <a href="tel:+98{{ (int) $order->customer->phone }}" class="px-3 py-1.5 rounded-xl bg-emerald-500 text-white font-mono font-bold text-xs flex items-center gap-1.5 shadow-sm active:scale-95 transition" dir="ltr">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"/></svg>
+                    <a href="tel:+98{{ (int) $order->customer->phone }}"
+                       class="py-2.5 px-4 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-mono font-black text-base md:text-lg flex items-center gap-2 shadow-md shadow-emerald-500/20 active:scale-95 transition min-h-[48px]"
+                       dir="ltr">
+                        <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"/>
+                        </svg>
                         <span>{{ $order->customer->phone }}</span>
                     </a>
                 @endif
 
                 @if($order->customer?->phone2)
-                    <a href="tel:+98{{ (int) $order->customer->phone2 }}" class="px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 font-mono font-bold text-xs flex items-center gap-1.5 shadow-sm active:scale-95 transition" dir="ltr" title="شماره دوم">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"/></svg>
+                    <a href="tel:+98{{ (int) $order->customer->phone2 }}"
+                       class="py-2.5 px-3.5 rounded-2xl bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-slate-100 font-mono font-black text-sm md:text-base flex items-center gap-1.5 shadow-sm active:scale-95 transition min-h-[48px]"
+                       dir="ltr" title="شماره دوم مشتری">
+                        <svg class="w-4 h-4 shrink-0 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"/>
+                        </svg>
                         <span>{{ $order->customer->phone2 }}</span>
                     </a>
                 @endif
