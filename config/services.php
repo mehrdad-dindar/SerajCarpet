@@ -37,5 +37,6 @@ return [
     'voip' => [
         'api_key' => env('VOIP_API_KEY'),
         'allowed_ip' => env('VOIP_ALLOWED_IP'),
+        'recording_disk' => env('VOIP_RECORDING_DISK', 'local'),
     ],
 ];

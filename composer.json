@@ -27,6 +27,7 @@
         "laravel/sanctum": "^4.0",
         "laravel/telescope": "^5.5",
         "laravel/tinker": "^2.9",
+        "league/flysystem-aws-s3-v3": "^3.0",
         "livewire/livewire": "^v3.5.19",
         "marcelog/pami": "^2.0",
         "mehrdad-dindar/filament-porsline": "*",

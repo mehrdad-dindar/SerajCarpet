@@ -39,7 +39,7 @@ return [
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),
-            'url' => env('APP_URL').'/storage',
+            'url' => env('APP_URL') . '/storage',
             'visibility' => 'public',
             'throw' => false,
         ],
@@ -53,7 +53,8 @@ return [
             'url' => env('AWS_URL'),
             'endpoint' => env('AWS_ENDPOINT'),
             'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
-            'throw' => false,
+            'visibility' => 'private',
+            'throw' => true,
         ],
 
         'media' => [
@@ -65,15 +66,15 @@ return [
         'voice_notes' => [
             'driver' => 'local',
             'root' => public_path('comments/voice_notes'),
-            'url' => env('APP_URL').'/comments/voice_notes',
+            'url' => env('APP_URL') . '/comments/voice_notes',
             'visibility' => 'public',
-            ],
+        ],
         'attachments' => [
             'driver' => 'local',
             'root' => public_path('comments/attachments'),
-            'url' => env('APP_URL').'/comments/attachments',
+            'url' => env('APP_URL') . '/comments/attachments',
             'visibility' => 'public',
-            ]
+        ]
 
     ],
 
