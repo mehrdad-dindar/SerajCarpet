@@ -157,7 +157,7 @@ class CallReport extends Page implements HasTable
                         return new HtmlString(<<<HTML
                             <div class="flex items-center justify-center py-1">
                                 <audio controls preload="none" class="h-8 w-44 rounded-lg shadow-sm">
-                                    <source src="{$streamUrl}" type="audio/wav">
+                                    <source src="{$streamUrl}">
                                     مرورگر پشتیبانی نمی‌کند.
                                 </audio>
                             </div>

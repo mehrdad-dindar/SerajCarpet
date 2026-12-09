@@ -14,6 +14,7 @@ use App\Models\Driver;
 use App\Models\Option;
 use App\Models\Order;
 use App\Models\OrderStatus;
+use App\Enums\OrderStatus as OrderStatusEnum;
 use App\Models\Property;
 use App\Services\InvoiceService;
 use App\Settings\ShiftSettings;
@@ -33,6 +34,7 @@ use Filament\Support\Enums\ActionSize;
 use Filament\Support\RawJs;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Hekmatinasser\Verta\Facades\Verta;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
@@ -59,90 +61,90 @@ class OrderResource extends Resource
         return $table
             ->defaultSort('created_at', 'desc')
             ->columns([
+                // ستون ۱: شناسه و وضعیت سفارش
                 Tables\Columns\TextColumn::make('id')
-                    ->label('Order ID')
+                    ->label('سفارش')
+                    ->prefix('#')
+                    ->fontFamily('mono')
+                    ->weight('bold')
                     ->searchable()
-                    ->translateLabel(),
-                Tables\Columns\TextColumn::make('customer.name')
-                    ->label('Name')
-                    ->searchable(['name', 'phone', 'phone2'])
-                    ->translateLabel()
-                    ->url(function (Model $record): string {
-                        return route('filament.admin.resources.customers.edit', $record->customer_id);
-                    })
-                    ->description(fn (Model $record): ?string => $record->customer->phone)
-                    ->alignCenter()
                     ->sortable(),
-                Tables\Columns\TextColumn::make('customer.badges.name')
-                    ->label('نشان‌های مشتری')
-                    ->badge()
-                    ->color(function (string $state, Order $record): string {
-                        return $record->customer?->badges->firstWhere('name', $state)?->color ?? 'primary';
-                    })
-                    ->icon(function (string $state, Order $record): ?string {
-                        return $record->customer?->badges->firstWhere('name', $state)?->icon;
-                    })
-                    ->toggleable(),
+
+                // ستون ۲: وضعیت سفارش (یکتا و حذف ستون تکراری)
                 Tables\Columns\TextColumn::make('status')
-                    ->label('وضعیت سفارش')
+                    ->label('وضعیت')
                     ->badge()
                     ->color(function (Order $record): string {
-                        $enum = \App\Enums\OrderStatus::tryFrom($record->status?->name ?? '');
-                        return $enum ? $enum->getColor() : 'gray';
+                        $enum = OrderStatusEnum::tryFrom($record->status?->name ?? '');
+                        return $enum ? $enum->getColor() : ($record->status?->color ?? 'gray');
                     })
                     ->icon(function (Order $record): ?string {
-                        $enum = \App\Enums\OrderStatus::tryFrom($record->status?->name ?? '');
-                        return $enum ? $enum->getIcon() : 'heroicon-m-question-mark-circle';
+                        return OrderStatusEnum::tryFrom($record->status?->name ?? '')?->getIcon();
                     })
-                    ->iconPosition(\Filament\Support\Enums\IconPosition::Before)
-                    ->formatStateUsing(function (Order $record): string {
-                        return $record->status?->label ?? 'نامشخص';
+                    ->formatStateUsing(fn (Order $record): string => $record->status?->label ?? 'نامشخص')
+                    ->sortable(),
+
+                // ستون ۳: مشخصات کامل مشتری (نام + تلفن + نشان‌ها در یک ستون منسجم)
+                Tables\Columns\TextColumn::make('customer.name')
+                    ->label('مشتری')
+                    ->searchable(['name', 'phone', 'phone2'])
+                    ->url(fn (Order $record): string => route('filament.admin.resources.customers.edit', $record->customer_id))
+                    ->description(fn (Order $record): ?string => $record->customer?->phone)
+                    ->weight('bold')
+                    ->formatStateUsing(function (string $state, Order $record): string {
+                        $badgeNames = $record->customer?->badges->pluck('name')->join('، ');
+                        return $badgeNames ? "{$state} [{$badgeNames}]" : $state;
                     })
-                    ->sortable()
-                    ->toggleable(),
-                Tables\Columns\TextColumn::make('status')
-                    ->label('Status')
-                    ->translateLabel()
-                    ->sortable()
-                    ->badge()
-                    ->color(fn (OrderStatus $state): string => $state->color)
-                    ->toggleable()
-                    ->formatStateUsing(fn (OrderStatus $state): string => $state->label),
+                    ->wrap(),
+
+                // ستون ۴: آدرس و منطقه شهرداری
                 Tables\Columns\TextColumn::make('area')
-                    ->badge()->color(fn ($state, $record): string => $record->address ? 'info' : 'danger')
-                    ->getStateUsing(fn ($record) => $record->address ? $record->address->getArea() : 'X')
+                    ->label('محدوده و آدرس')
+                    ->badge()
+                    ->color(fn ($state, Order $record): string => $record->address ? 'info' : 'danger')
+                    ->getStateUsing(fn (Order $record): string => $record->address ? ('منطقه ' . ($record->address->municipality_zone ?? '-')) : 'فاقد آدرس')
+                    ->description(fn (Order $record): string => $record->address ? $record->address->getFullAddress() : 'ثبت نشده', position: 'below')
                     ->wrap()
-                    ->description(fn ($record) => $record->address ? $record->address->getFullAddress() : 'فاقد آدرس')
-                    ->sortable()
-                    ->translateLabel()
-                    ->toggleable()
-                    ->alignCenter()
-                    ->counts('items'),
+                    ->limit(55),
+
+                // ستون ۵: نوبت شیفت و جمع‌آوری
                 Tables\Columns\TextColumn::make('time_apply_status')
-                    ->label(__('reserved'))
-                    ->jalaliDateTime('d F Y - H:i')
-                    ->tooltip(fn (?Model $record) => 'ایجاد شده در : '.$record->created_at)
-                    ->sortable()
-                    ->toggleable(),
-                Tables\Columns\TextColumn::make('collected_at')
-                    ->label(__('Collection date'))
-                    ->sortable()
-                    ->toggleable(),
-                Tables\Columns\TextColumn::make('sent_to_factory_at')
-                    ->label(__('Sent to Factory'))
-                    ->sortable()
-                    ->toggleable(true, true),
-                Tables\Columns\SelectColumn::make('driver_id')
-                    ->label(__('Assign Driver'))
-                    ->disabled(fn ($record) => $record ? $record->in_person_delivery : false)
-                    ->options(Driver::all()->pluck('name', 'id')->toArray())
-                    ->translateLabel()
-                    ->sortable()
-                    ->toggleable(),
+                    ->label('زمان‌بندی شیفت')
+                    ->jalaliDateTime('d F - H:i')
+                    ->description(function (Order $record): ?string {
+                        if ($record->collected_at) {
+//                            dd(Verta::parseFormat('d F Y - H:i','23 شهریور 1405 - 00:28'));
+                            return 'تحویل وانت: ' . $record->collected_at;
+                        }
+                        return null;
+                    })
+                    ->fontFamily('mono')
+                    ->sortable(),
+
+                // ستون ۶: راننده (به جای SelectColumn سنگین، از TextColumn تعاملی استفاده شده است)
+                Tables\Columns\TextColumn::make('driver.name')
+                    ->label('راننده')
+                    ->badge()
+                    ->color(fn ($state): string => filled($state) ? 'success' : 'gray')
+                    ->default('بدون راننده')
+                    ->icon('heroicon-m-truck')
+                    ->action(
+                        Tables\Actions\Action::make('quickAssignDriver')
+                            ->label('تغییر راننده')
+                            ->modalHeading('تخصیص سریع راننده به سفارش')
+                            ->form([
+                                Select::make('driver_id')
+                                    ->label('انتخاب راننده')
+                                    ->options(Driver::where('status', 'active')->pluck('name', 'id'))
+                                    ->required(),
+                            ])
+                            ->action(function (Order $record, array $data): void {
+                                $record->update(['driver_id' => $data['driver_id']]);
+                                Notification::make()->title('راننده سفارش بروزرسانی شد')->success()->send();
+                            })
+                    ),
             ])
-            ->recordClasses(function (Model $record) {
-                return $record->in_person_delivery ? 'in_person_delivery' : '';
-            })
+            ->recordClasses(fn (Model $record): string => $record->in_person_delivery ? 'in_person_delivery' : '')
             ->filters([
                 Tables\Filters\Filter::make('in_person_delivery')
                     ->query(fn (Builder $query): Builder => $query->where('in_person_delivery', true))
@@ -272,6 +274,9 @@ class OrderResource extends Resource
                         ->action(function ($record, array $data): void {
                             $reservationDate = $data['reservation_date'] ?? null;
                             $reservationTime = $data['reservation_time'] ?? null;
+                            $time_apply_status = ($reservationDate && $reservationTime)
+                                ? Carbon::parse("{$reservationDate} {$reservationTime}")
+                                : null;
 
                             if ($reservationDate && $reservationTime) {
                                 $time_apply_status = Carbon::parse("$reservationDate $reservationTime");
@@ -354,7 +359,10 @@ class OrderResource extends Resource
                     Tables\Actions\ViewAction::make(),
                     Tables\Actions\EditAction::make(),
                     Tables\Actions\DeleteAction::make(),
-                ]),
+                ])
+                    ->button()
+                    ->label('عملیات')
+                    ->size(Tables\Enums\ActionsPosition::BeforeCells ? 'sm' : 'md'),
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([

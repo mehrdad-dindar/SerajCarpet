@@ -87,7 +87,7 @@ class CallLogsRelationManager extends RelationManager
 
                         return new HtmlString(<<<HTML
                             <audio controls preload="none" class="h-8 w-40 rounded-lg shadow-sm">
-                                <source src="{$streamUrl}" type="audio/wav">
+                                <source src="{$streamUrl}">
                             </audio>
                         HTML);
                     }),

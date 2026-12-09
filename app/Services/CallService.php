@@ -168,40 +168,109 @@ class CallService
     }
 
     /**
-     * Store uploaded recording audio file on local storage and link it to the CallLog.
+     * Store uploaded recording audio file on configured disk (S3 or local) and link it to CallLog.
      *
-     * @throws Exception
+     * @throws \Exception
      */
-    public function storeCallRecording(string $uniqueid, UploadedFile $file): CallLog
-    {
-        $callLog = CallLog::where('uniqueid', $uniqueid)->first();
-
-        if (! $callLog) {
-            throw new Exception("رکورد تماس با شناسه یکتای {$uniqueid} یافت نشد.");
+    public function storeCallRecording(
+        string $uniqueid,
+        \Illuminate\Http\UploadedFile $file,
+        ?string $callerId = null,
+        ?int $duration = null
+    ): CallLog {
+        if (! $file->isValid()) {
+            throw new \Exception('فایل صوتی آپلود شده نامعتبر است: ' . $file->getErrorMessage());
         }
+
+        $diskName = (string) config('services.voip.recording_disk', 'local');
+        $disk = \Illuminate\Support\Facades\Storage::disk($diskName);
 
         $year = now()->format('Y');
         $month = now()->format('m');
         $directory = "recordings/{$year}/{$month}";
 
-        $extension = $file->getClientOriginalExtension() ?: 'wav';
+        $extension = strtolower($file->getClientOriginalExtension() ?: 'mp3');
         $safeFileName = 'call_' . preg_replace('/[^A-Za-z0-9_\-]/', '_', $uniqueid) . '_' . time() . '.' . $extension;
 
-        $storedPath = $file->storeAs($directory, $safeFileName, 'local');
+        $storedPath = null;
 
-        if (! $storedPath) {
-            throw new Exception('خطا در ذخیره‌سازی فایل صوتی بر روی دیسک محلی.');
+        try {
+            return \Illuminate\Support\Facades\DB::transaction(function () use (
+                $disk,
+                $diskName,
+                $directory,
+                $safeFileName,
+                $uniqueid,
+                $file,
+                $callerId,
+                $duration,
+                &$storedPath
+            ): CallLog {
+                $callLog = CallLog::where('uniqueid', $uniqueid)->first();
+
+                if (! $callLog) {
+                    $normalizedCaller = $this->normalizePhoneNumber($callerId);
+                    if (! $normalizedCaller) {
+                        throw new \Exception("رکورد تماس با شناسه یکتای {$uniqueid} یافت نشد.");
+                    }
+
+                    $customer = Customer::where('phone', $normalizedCaller)
+                        ->orWhere('phone2', $normalizedCaller)
+                        ->first();
+
+                    $callLog = CallLog::create([
+                        'customer_id' => $customer?->id,
+                        'caller_id'   => $normalizedCaller,
+                        'extension'   => '101',
+                        'type'        => ($duration ?? 0) > 0 ? 'inbound' : 'missed',
+                        'duration'    => max(0, $duration ?? 0),
+                        'uniqueid'    => $uniqueid,
+                    ]);
+                }
+
+                if ($diskName === 'local' && ! $disk->exists($directory)) {
+                    $disk->makeDirectory($directory);
+                }
+
+                $storedPath = $disk->putFileAs($directory, $file, $safeFileName, 'private');
+
+                if (! is_string($storedPath) || $storedPath === '') {
+                    throw new \Exception("خطا در ذخیره‌سازی فایل صوتی بر روی دیسک [{$diskName}].");
+                }
+
+                $oldRecording = $callLog->recording_file;
+
+                $updateData = ['recording_file' => $storedPath];
+                if ($callLog->duration === 0 && ($duration ?? 0) > 0) {
+                    $updateData['duration'] = $duration;
+                    $updateData['type'] = 'inbound';
+                }
+
+                $callLog->update($updateData);
+
+                if (is_string($oldRecording) && $oldRecording !== '' && $oldRecording !== $storedPath) {
+                    if ($disk->exists($oldRecording)) {
+                        $disk->delete($oldRecording);
+                    }
+                    if ($diskName !== 'local' && \Illuminate\Support\Facades\Storage::disk('local')->exists($oldRecording)) {
+                        \Illuminate\Support\Facades\Storage::disk('local')->delete($oldRecording);
+                    }
+                }
+
+                return $callLog;
+            });
+        } catch (\Throwable $e) {
+            if (is_string($storedPath) && $storedPath !== '' && $disk->exists($storedPath)) {
+                $disk->delete($storedPath);
+            }
+
+            \Illuminate\Support\Facades\Log::error('VoIP Recording Storage Failed', [
+                'disk'     => $diskName,
+                'uniqueid' => $uniqueid,
+                'error'    => $e->getMessage(),
+            ]);
+
+            throw $e;
         }
-
-        // حذف فایل قبلی در صورت وجود (جهت جلوگیری از اشغال فضای دیسک در صورت آپلود مجدد)
-        if ($callLog->recording_file && Storage::disk('local')->exists($callLog->recording_file)) {
-            Storage::disk('local')->delete($callLog->recording_file);
-        }
-
-        $callLog->update([
-            'recording_file' => $storedPath,
-        ]);
-
-        return $callLog;
     }
 }

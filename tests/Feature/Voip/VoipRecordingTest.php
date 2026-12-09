@@ -22,7 +22,9 @@ class VoipRecordingTest extends TestCase
     {
         parent::setUp();
         Config::set('services.voip.api_key', $this->apiKey);
+        Config::set('services.voip.recording_disk', 'local');
         Storage::fake('local');
+        Storage::fake('s3');
     }
 
     public function test_unauthorized_request_rejected_on_upload(): void
@@ -112,5 +114,87 @@ class VoipRecordingTest extends TestCase
         $response = $this->actingAs($user)->get(route('voip.recordings.stream', $callLog));
 
         $response->assertStatus(404);
+    }
+
+    public function test_compressed_mp3_recording_is_uploaded_to_s3_disk(): void
+    {
+        Config::set('services.voip.recording_disk', 's3');
+        Storage::fake('s3');
+
+        $callLog = CallLog::create([
+            'caller_id' => '09121112233',
+            'extension' => '101',
+            'type'      => 'inbound',
+            'uniqueid'  => 's3-mp3-unique-1001',
+            'duration'  => 120,
+        ]);
+
+        $fakeMp3 = UploadedFile::fake()->create('call_compressed.mp3', 220, 'audio/mpeg');
+
+        $response = $this->postJson(route('api.voip.upload-recording'), [
+            'uniqueid'       => $callLog->uniqueid,
+            'recording_file' => $fakeMp3,
+        ], [
+            'X-API-KEY' => $this->apiKey,
+        ]);
+
+        $response->assertStatus(200)
+            ->assertJson(['success' => true]);
+
+        $callLog->refresh();
+        $this->assertNotNull($callLog->recording_file);
+        $this->assertStringEndsWith('.mp3', (string) $callLog->recording_file);
+        Storage::disk('s3')->assertExists((string) $callLog->recording_file);
+        Storage::disk('local')->assertMissing((string) $callLog->recording_file);
+    }
+
+    public function test_streaming_redirects_to_s3_temporary_signed_url(): void
+    {
+        Config::set('services.voip.recording_disk', 's3');
+        $user = User::factory()->create();
+        $path = 'recordings/2026/12/call_s3_test.mp3';
+
+        Storage::disk('s3')->put($path, 'fake-mp3-content');
+        Storage::disk('s3')->buildTemporaryUrlsUsing(
+            function (string $filePath, \DateTimeInterface $expiration, array $options): string {
+                return 'https://s3.example.ir/seraj-voip-recordings/' . $filePath . '?X-Amz-Signature=abc';
+            }
+        );
+
+        $callLog = CallLog::create([
+            'caller_id'      => '09121112233',
+            'extension'      => '101',
+            'type'           => 'inbound',
+            'uniqueid'       => 's3-stream-redirect-2002',
+            'recording_file' => $path,
+        ]);
+
+        $response = $this->actingAs($user)->get(route('voip.recordings.stream', $callLog));
+
+        $response->assertRedirect();
+        $this->assertStringContainsString('X-Amz-Signature=abc', (string) $response->headers->get('Location'));
+    }
+
+    public function test_streaming_falls_back_to_legacy_local_file_even_when_s3_is_active(): void
+    {
+        Config::set('services.voip.recording_disk', 's3');
+        Storage::fake('s3');
+        $user = User::factory()->create();
+
+        $legacyPath = 'recordings/2026/09/legacy_local_call.wav';
+        Storage::disk('local')->put($legacyPath, 'RIFF....WAVEfmt legacy audio');
+
+        $callLog = CallLog::create([
+            'caller_id'      => '09121112233',
+            'extension'      => '101',
+            'type'           => 'inbound',
+            'uniqueid'       => 'legacy-local-3003',
+            'recording_file' => $legacyPath,
+        ]);
+
+        $response = $this->actingAs($user)->get(route('voip.recordings.stream', $callLog));
+
+        $response->assertStatus(200);
+        $this->assertStringContainsString('inline', (string) $response->headers->get('Content-Disposition'));
     }
 }
