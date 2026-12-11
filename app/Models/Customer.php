@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Services\CallService;
 use Hashids\Hashids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -41,6 +42,21 @@ class Customer extends Authenticatable
                         }
                     })
                     ->update(['customer_id' => $customer->id]);
+            }
+        });
+    }
+    protected static function booted(): void
+    {
+        static::saving(function (Customer $customer): void {
+            /** @var CallService $callService */
+            $callService = app(CallService::class);
+
+            if (filled($customer->phone)) {
+                $customer->phone = $callService->normalizePhoneNumber($customer->phone) ?? $customer->phone;
+            }
+
+            if (filled($customer->phone2)) {
+                $customer->phone2 = $callService->normalizePhoneNumber($customer->phone2) ?? $customer->phone2;
             }
         });
     }

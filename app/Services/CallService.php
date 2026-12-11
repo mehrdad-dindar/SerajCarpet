@@ -13,6 +13,9 @@ use Illuminate\Support\Facades\Storage;
 
 class CallService
 {
+    /**
+     * Normalize Iranian phone numbers (mobile, Tehran/provincial landline) across all VoIP trunk formats.
+     */
     public function normalizePhoneNumber(?string $phone): ?string
     {
         if (blank($phone)) {
@@ -26,29 +29,55 @@ class CallService
             return null;
         }
 
-        // تبدیل پیش‌شماره‌های بین‌المللی ایران
-        if (str_starts_with($normalized, '0098')) {
-            $normalized = '0' . substr($normalized, 4);
-        } elseif (str_starts_with($normalized, '98') && strlen($normalized) > 10) {
-            $normalized = '0' . substr($normalized, 2);
+        // ۳. حذف پیش‌شماره بین‌المللی ایران در تمام حالت‌های ترانک (0098, 098, 98)
+        if (str_starts_with($normalized, '0098') && strlen($normalized) >= 12) {
+            $normalized = substr($normalized, 4);
+        } elseif (str_starts_with($normalized, '098') && strlen($normalized) >= 11) {
+            $normalized = substr($normalized, 3);
+        } elseif (str_starts_with($normalized, '98') && strlen($normalized) >= 12) {
+            $normalized = substr($normalized, 2);
         }
 
-        // شماره‌های موبایل ۱۰ رقمی بدون صفر اول (مانند 9123456789 -> 09123456789)
-        if (strlen($normalized) === 10 && str_starts_with($normalized, '9')) {
-            $normalized = '0' . $normalized;
+        // ۴. حذف صفرهای اضافی پیش از شماره ۱۰ رقمی یا ۸ رقمی (مثل 00912... یا +980912...)
+        if (preg_match('/^0+([1-9]\d{9}|[1-9]\d{7})$/', $normalized, $matches) === 1) {
+            $normalized = $matches[1];
         }
 
-        // شماره‌های ثابت ۱۰ رقمی که صفر اول ندارند (مانند 2177490525 -> 02177490525)
-        if (strlen($normalized) === 10 && str_starts_with($normalized, '21')) {
-            $normalized = '0' . $normalized;
+        // ۵. افزودن صفر اول برای موبایل (9xxxxxxxxx) و تمام تلفن‌های ثابت استانی ۱۰ رقمی (21xxxxxxxx, 26xxxxxxxx, ...)
+        if (strlen($normalized) === 10 && ! str_starts_with($normalized, '0')) {
+            return '0' . $normalized;
         }
 
-        // شماره‌های ثابت شهری ۸ رقمی تهران (مانند 77490525 -> 02177490525)
+        // ۶. افزودن کد 021 برای شماره‌های ۸ رقمی تهران
         if (strlen($normalized) === 8 && ! str_starts_with($normalized, '0')) {
-            $normalized = '021' . $normalized;
+            return '021' . $normalized;
         }
 
         return $normalized;
+    }
+
+    /**
+     * Find customer by normalized phone or legacy dirty formats without full-table scan.
+     */
+    public function findCustomerByPhone(string $normalizedPhone): ?Customer
+    {
+        $candidates = [$normalizedPhone];
+
+        if (strlen($normalizedPhone) === 11 && str_starts_with($normalizedPhone, '0')) {
+            $withoutZero = substr($normalizedPhone, 1);
+            $candidates = array_merge($candidates, [
+                $withoutZero,
+                '98' . $withoutZero,
+                '+98' . $withoutZero,
+                '0098' . $withoutZero,
+                '098' . $withoutZero,
+            ]);
+        }
+
+        return Customer::with(['badges', 'adminComments'])
+            ->whereIn('phone', $candidates)
+            ->orWhereIn('phone2', $candidates)
+            ->first();
     }
 
     public function handleIncomingCall(array $data): CallLog
@@ -58,11 +87,7 @@ class CallService
             if (!$callerId) {
                 throw new Exception('شماره تماس نامعتبر است.');
             }
-
-            $customer = Customer::with(['badges', 'adminComments'])
-                ->where('phone', $callerId)
-                ->orWhere('phone2', $callerId)
-                ->first();
+            $customer = $this->findCustomerByPhone($callerId);
 
             $uniqueId = $data['uniqueid'] ?? null;
 
@@ -214,9 +239,7 @@ class CallService
                         throw new \Exception("رکورد تماس با شناسه یکتای {$uniqueid} یافت نشد.");
                     }
 
-                    $customer = Customer::where('phone', $normalizedCaller)
-                        ->orWhere('phone2', $normalizedCaller)
-                        ->first();
+                    $customer = $this->findCustomerByPhone($normalizedCaller);
 
                     $callLog = CallLog::create([
                         'customer_id' => $customer?->id,
