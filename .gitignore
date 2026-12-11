@@ -21,7 +21,6 @@ yarn-error.log
 /.fleet
 /.idea
 /.vscode
-
+Archive.zip
 .DS_Store
 **/.DS_Store
-.DS_Store
