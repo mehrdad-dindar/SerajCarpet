@@ -146,8 +146,7 @@ class CallReport extends Page implements HasTable
                         if (blank($state)) {
                             return new HtmlString('<span class="text-xs text-gray-400 dark:text-gray-500 font-sans">فاقد ضبط</span>');
                         }
-
-                        $disk = Storage::disk('local');
+                        $disk = Storage::disk((string) config('services.voip.recording_disk', 'local'));
                         if (! $disk->exists($state)) {
                             return new HtmlString('<span class="text-xs text-rose-500 font-sans">فایل یافت نشد</span>');
                         }
@@ -199,7 +198,7 @@ class CallReport extends Page implements HasTable
                     ->label('دانلود فایل صوتی')
                     ->icon('heroicon-o-arrow-down-tray')
                     ->color('gray')
-                    ->visible(fn (CallLog $record): bool => ! empty($record->recording_file) && Storage::disk('local')->exists($record->recording_file))
+                    ->visible(fn (CallLog $record): bool => ! empty($record->recording_file) && Storage::disk((string) config('services.voip.recording_disk', 'local'))->exists($record->recording_file))
                     ->url(fn (CallLog $record): string => route('voip.recordings.stream', ['callLog' => $record->id]) . '?download=1')
                     ->openUrlInNewTab(),
 
