@@ -79,7 +79,7 @@ class CallLogsRelationManager extends RelationManager
                     ->label('فایل مکالمه')
                     ->alignCenter()
                     ->formatStateUsing(function (?string $state, CallLog $record): HtmlString {
-                        if (blank($state) || ! Storage::disk('local')->exists($state)) {
+                        if (blank($state) || ! Storage::disk((string) config('services.voip.recording_disk', 'local'))->exists($state)) {
                             return new HtmlString('<span class="text-xs text-gray-400">فاقد ضبط</span>');
                         }
 
@@ -117,7 +117,7 @@ class CallLogsRelationManager extends RelationManager
                     ->label('دانلود صوت')
                     ->icon('heroicon-o-arrow-down-tray')
                     ->color('gray')
-                    ->visible(fn (CallLog $record): bool => ! empty($record->recording_file) && Storage::disk('local')->exists($record->recording_file))
+                    ->visible(fn (CallLog $record): bool => ! empty($record->recording_file) && Storage::disk((string) config('services.voip.recording_disk', 'local'))->exists($record->recording_file))
                     ->url(fn (CallLog $record): string => route('voip.recordings.stream', ['callLog' => $record->id]) . '?download=1')
                     ->openUrlInNewTab(),
             ])
